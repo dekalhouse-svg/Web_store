@@ -3,7 +3,7 @@ from html import escape as html_escape
 from datetime import timedelta
 from urllib.request import Request, urlopen
 from urllib.parse import urljoin, urlparse, urlsplit, quote
-import socket, ipaddress, ssl, http.client
+import socket, ipaddress, ssl, http.client, time
 from urllib.request import Request, urlopen
 from functools import wraps
 from django.http import JsonResponse, HttpResponse
@@ -115,7 +115,11 @@ def auth_user(request, kind=None):
     if token.created_at <= timezone.now() - token_ttl:
         token.delete()
         return None
-    token.last_used_at=timezone.now(); token.save(update_fields=["last_used_at"])
+    # Évite une écriture SQL à chaque appel API : une mise à jour toutes les 5 minutes suffit.
+    now = timezone.now()
+    if token.last_used_at is None or token.last_used_at <= now - timedelta(minutes=5):
+        token.last_used_at = now
+        token.save(update_fields=["last_used_at"])
     return token.user
 
 def require(kind):
@@ -150,7 +154,7 @@ def _admin_role_name(user):
     role = AdminRole.objects.filter(user=user).values_list("role", flat=True).first()
     return role or (AdminRole.ADMIN if user.is_staff else "")
 
-def _safe_public_fetch(url, max_bytes, redirects=3):
+def _safe_public_fetch(url, max_bytes, redirects=1, deadline=None):
     """Télécharge une ressource HTTP(S) publique sans suivre de redirection non vérifiée.
 
     La connexion est établie directement vers une IP publique préalablement résolue,
@@ -191,7 +195,11 @@ def _safe_public_fetch(url, max_bytes, redirects=3):
 
             # Connexion directe à l'IP contrôlée : le nom d'hôte reste utilisé
             # pour l'en-tête Host et, en HTTPS, pour la vérification TLS/SNI.
-            sock = socket.create_connection((public_ips[0], port), timeout=5)
+            remaining = max(0.1, deadline - time.monotonic()) if deadline is not None else 5
+            if deadline is not None and remaining <= 0.1:
+                return None
+            sock = socket.create_connection((public_ips[0], port), timeout=min(5, remaining))
+            sock.settimeout(min(5, remaining))
             if parsed.scheme == "https":
                 sock = ssl.create_default_context().wrap_socket(sock, server_hostname=host)
 
@@ -242,9 +250,10 @@ def _safe_public_fetch(url, max_bytes, redirects=3):
 
 
 def verify_pwa_url(url):
-    """Vérifie les éléments essentiels d'une PWA en n'accédant qu'à des hôtes publics."""
+    """Vérifie une PWA avec un budget réseau global limité à 8 secondes."""
     try:
-        page = _safe_public_fetch(url, 300000)
+        deadline = time.monotonic() + 8
+        page = _safe_public_fetch(url, 300000, redirects=1, deadline=deadline)
         if not page:
             return False
         content_type, html_bytes = page
@@ -265,7 +274,7 @@ def verify_pwa_url(url):
             return False
 
         manifest_url = urljoin(url, manifest_match.group(1))
-        manifest_response = _safe_public_fetch(manifest_url, 200000)
+        manifest_response = _safe_public_fetch(manifest_url, 200000, redirects=1, deadline=deadline)
         if not manifest_response:
             return False
         _, manifest_bytes = manifest_response
@@ -279,13 +288,16 @@ def verify_pwa_url(url):
     except Exception:
         return False
 
-def project_public(p):
-    return {"id":p.id,"name":p.name,"slug":p.slug,"description":p.description,"url":p.url,
+def project_public(p, include_icon_data=True):
+    data = {"id":p.id,"name":p.name,"slug":p.slug,"description":p.description,"url":p.url,
             "type":p.type,"category":p.category,"category_slug":slugify(p.category) if p.category else "all","tags":p.tags,"status":p.status,"featured":p.featured,
-            "icon_data":p.icon_data,"pwa_verified":p.pwa_verified,
+            "pwa_verified":p.pwa_verified,
             "developer_id":p.developer_id,"developer_name":p.developer.get_full_name() or p.developer.username,
-            "favorites_count":p.favorites.count(),
+            "favorites_count":getattr(p, "favorites_count", None) if getattr(p, "favorites_count", None) is not None else p.favorites.count(),
             "created_at":p.created_at.isoformat()}
+    if include_icon_data:
+        data["icon_data"] = p.icon_data
+    return data
 
 def project_detail_public(p):
     d = project_public(p)
@@ -378,7 +390,7 @@ def project_list_public(p):
         "pwa_verified": p.pwa_verified,
         "developer_id": p.developer_id,
         "developer_name": p.developer.get_full_name() or p.developer.username,
-        "favorites_count": p.favorites.count(),
+        "favorites_count": getattr(p, "favorites_count", None) if getattr(p, "favorites_count", None) is not None else p.favorites.count(),
         "created_at": p.created_at.isoformat(),
     }
 
@@ -386,7 +398,9 @@ def project_list_public(p):
 def public_projects(request):
     if request.method!="GET": return err("Méthode non autorisée.",405)
     # Ne charge pas les données Base64 des icônes dans la réponse du catalogue.
-    qs=Project.objects.filter(status__in=["EN_ATTENTE", "PUBLIE"]).select_related("developer").defer("icon_data")
+    qs=(Project.objects.filter(status__in=["EN_ATTENTE", "PUBLIE"])
+        .select_related("developer").defer("icon_data")
+        .annotate(favorites_count=Count("favorites", distinct=True)))
     search=request.GET.get("search","").strip()
     category=request.GET.get("category","").strip()
     if search: qs=qs.filter(Q(name__icontains=search)|Q(description__icontains=search)|Q(tags__icontains=search))
@@ -436,11 +450,16 @@ def public_similar_projects(request, slug):
     if request.method != "GET": return err("Méthode non autorisée.", 405)
     project = Project.objects.filter(slug=slug, status__in=["EN_ATTENTE", "PUBLIE"]).first()
     if not project: return err("Projet introuvable.", 404)
-    qs = Project.objects.filter(status__in=["EN_ATTENTE", "PUBLIE"]).exclude(pk=project.pk).select_related("developer").defer("icon_data")
+    qs = (Project.objects.filter(status__in=["EN_ATTENTE", "PUBLIE"]).exclude(pk=project.pk)
+          .select_related("developer").defer("icon_data")
+          .annotate(favorites_count=Count("favorites", distinct=True)))
     if project.category: qs = qs.filter(category__iexact=project.category)
     items = list(qs.order_by("-featured", "-created_at")[:8])
     if len(items) < 4:
-        extra = Project.objects.filter(status__in=["EN_ATTENTE", "PUBLIE"]).exclude(pk=project.pk).exclude(pk__in=[p.pk for p in items]).select_related("developer").defer("icon_data").order_by("-featured", "-created_at")[:4-len(items)]
+        extra = (Project.objects.filter(status__in=["EN_ATTENTE", "PUBLIE"]).exclude(pk=project.pk)
+                 .exclude(pk__in=[p.pk for p in items]).select_related("developer").defer("icon_data")
+                 .annotate(favorites_count=Count("favorites", distinct=True))
+                 .order_by("-featured", "-created_at")[:4-len(items)])
         items.extend(extra)
     return ok([project_list_public(p) for p in items])
 
@@ -449,8 +468,29 @@ def public_developer(request, developer_id):
     if request.method != "GET": return err("Méthode non autorisée.", 405)
     user = User.objects.filter(pk=developer_id, is_active=True).first()
     if not user: return err("Développeur introuvable.", 404)
-    projects = Project.objects.filter(developer=user, status__in=["EN_ATTENTE", "PUBLIE"]).select_related("developer").defer("icon_data").order_by("-created_at")
+    projects = (Project.objects.filter(developer=user, status__in=["EN_ATTENTE", "PUBLIE"])
+                .select_related("developer").defer("icon_data")
+                .annotate(favorites_count=Count("favorites", distinct=True)).order_by("-created_at"))
     return ok({"id": user.pk, "name": user.get_full_name() or user.username, "projects_count": projects.count(), "projects": [project_list_public(p) for p in projects[:30]]})
+
+@csrf_exempt
+def public_favorite_statuses(request):
+    """Retourne les favoris d'un visiteur en une requête pour un lot de projets."""
+    if request.method != "POST":
+        return err("Méthode non autorisée.", 405)
+    if _rate_limited(request, "favorite_statuses", 60, 60, identity=_visitor_rate_identity(request)):
+        return err("Trop de demandes de favoris. Réessayez plus tard.", 429)
+    visitor = _visitor_from_request(request)
+    if not visitor:
+        return err("Identité visiteur invalide. Rechargez la page.", 401)
+    body = json_body(request)
+    slugs = body.get("slugs", []) if isinstance(body, dict) else []
+    if not isinstance(slugs, list) or len(slugs) > 1000 or any(not isinstance(x, str) or len(x) > 190 for x in slugs):
+        return err("Liste de projets invalide.", 400)
+    slugs = list(dict.fromkeys(slugs))
+    favorites = Favorite.objects.filter(visitor=visitor, project__slug__in=slugs).values_list("project__slug", flat=True)
+    return ok({"favorites": list(favorites)})
+
 
 @csrf_exempt
 def project_favorite(request, slug):
@@ -1265,7 +1305,11 @@ def dev_project_payload(p):
 @require("dev")
 def dev_projects(request):
     u=request.api_user
-    if request.method=="GET": return ok([dev_project_payload(p) for p in Project.objects.filter(developer=u).order_by("-created_at")])
+    if request.method=="GET":
+        projects = (Project.objects.filter(developer=u).select_related("developer").defer("icon_data")
+                    .annotate(favorites_count=Count("favorites", distinct=True)).order_by("-created_at"))
+        # Les icônes Base64 restent dans les fiches détaillées, pas dans la liste.
+        return ok([project_public(p, include_icon_data=False) for p in projects])
     if request.method=="POST":
         b=json_body(request)
         return create_dev_project(u,b)
@@ -1316,7 +1360,7 @@ def create_dev_project(u,b):
         icon_data=validate_icon_data(b.get("icon_data",""), max_size=5 * 1024 * 1024)
     except ValueError as exc:
         return err(str(exc))
-    pwa_verified=verify_pwa_url(url)
+    pwa_verified=verify_pwa_url(url) if project_type == "PWA" else False
     p=Project.objects.create(developer=u,name=name,slug=unique_slug(name),description=str(b.get("description","")).strip(),
         url=url,type=project_type,category=str(b.get("category","")).strip(),tags=b.get("tags",[]),
         icon_data=icon_data,pwa_verified=pwa_verified,status="EN_ATTENTE")
@@ -1329,6 +1373,7 @@ def dev_project_detail(request,project_id):
     if request.method=="GET": return ok(dev_project_payload(p))
     if request.method=="PUT":
         b=json_body(request)
+        old_url, old_type = p.url, p.type
         for k in ["name","description","url","category","type","tags"]:
             if k in b: setattr(p,k,b[k])
         if "name" in b: p.name=str(b["name"]).strip()
@@ -1343,8 +1388,12 @@ def dev_project_detail(request,project_id):
                 return err(str(exc))
             if new_icon:
                 p.icon_data=new_icon
-        if "url" in b:
-            p.pwa_verified=verify_pwa_url(str(b.get("url","")).strip())
+        # Une vérification réseau externe est inutile pour un site WEB.
+        # Pour une PWA, on ne la relance que si l'URL ou le type change réellement.
+        if p.type != "PWA":
+            p.pwa_verified = False
+        elif p.type != old_type or p.url != old_url:
+            p.pwa_verified = verify_pwa_url(p.url)
         p.save()
         return ok(dev_project_payload(p))
     if request.method=="DELETE":
@@ -1435,25 +1484,31 @@ def admin_project_analytics(request):
     if request.method != "GET": return err("Méthode non autorisée.",405)
     since, period = _stats_since(request)
     if period == "invalid": return err("Période personnalisée invalide.",400)
-    events = Event.objects.all()
-    if isinstance(since, tuple): events = events.filter(created_at__range=since)
-    elif since: events = events.filter(created_at__gte=since)
-    favorites = Favorite.objects.all()
-    if isinstance(since, tuple): favorites = favorites.filter(created_at__range=since)
-    elif since: favorites = favorites.filter(created_at__gte=since)
-    projects = Project.objects.filter(status="PUBLIE")
-    rows=[]
-    for p in projects.select_related("developer"):
-        ev=events.filter(project=p)
-        rows.append({
-            "id":p.id, "name":p.name, "slug":p.slug,
-            "developer":p.developer.get_full_name() or p.developer.username,
-            "type":p.type, "category":p.category,
-            "views":ev.filter(type="view").count(),
-            "visits":ev.filter(type="visit_click").count(),
-            "install_clicks":ev.filter(type="install").count(),
-            "favorites":favorites.filter(project=p).count(),
-        })
+
+    event_period = Q()
+    favorite_period = Q()
+    if isinstance(since, tuple):
+        event_period &= Q(events__created_at__range=since)
+        favorite_period &= Q(favorites__created_at__range=since)
+    elif since:
+        event_period &= Q(events__created_at__gte=since)
+        favorite_period &= Q(favorites__created_at__gte=since)
+
+    projects = (Project.objects.filter(status="PUBLIE").select_related("developer")
+        .annotate(
+            views_total=Count("events", filter=Q(events__type="view") & event_period, distinct=True),
+            visits_total=Count("events", filter=Q(events__type="visit_click") & event_period, distinct=True),
+            installs_total=Count("events", filter=Q(events__type="install") & event_period, distinct=True),
+            favorites_total=Count("favorites", filter=favorite_period, distinct=True),
+        ))
+
+    rows = [{
+        "id": p.id, "name": p.name, "slug": p.slug,
+        "developer": p.developer.get_full_name() or p.developer.username,
+        "type": p.type, "category": p.category,
+        "views": p.views_total, "visits": p.visits_total,
+        "install_clicks": p.installs_total, "favorites": p.favorites_total,
+    } for p in projects]
     rows.sort(key=lambda x:(x["views"],x["visits"],x["favorites"]), reverse=True)
     return ok({
         "period":period, "projects_count":len(rows),
@@ -1470,6 +1525,105 @@ def admin_project_analytics(request):
         "projects":rows,
         "install_note":"Les installations affichées sont des clics sur « Installer », pas des installations réelles confirmées."
     })
+
+def _developer_stats_for_period(user, since):
+    """Construit les statistiques de tous les projets avec quelques agrégations SQL."""
+    projects = list(Project.objects.filter(developer=user).values("id", "name", "type"))
+    project_ids = [p["id"] for p in projects]
+    result = {pid: {"sheet_views": 0, "visit_clicks": 0, "install_clicks": 0,
+                    "comments_count": 0, "favorites_count": 0, "series": []}
+              for pid in project_ids}
+    if not project_ids:
+        return projects, result
+
+    events = Event.objects.filter(project_id__in=project_ids)
+    comments = Comment.objects.filter(project_id__in=project_ids)
+    favorites = Favorite.objects.filter(project_id__in=project_ids)
+    if isinstance(since, tuple):
+        events = events.filter(created_at__range=since)
+        comments = comments.filter(created_at__range=since)
+        favorites = favorites.filter(created_at__range=since)
+    elif since:
+        events = events.filter(created_at__gte=since)
+        comments = comments.filter(created_at__gte=since)
+        favorites = favorites.filter(created_at__gte=since)
+
+    for row in events.values("project_id", "type").annotate(total=Count("id")):
+        key = {"view": "sheet_views", "visit_click": "visit_clicks", "install": "install_clicks"}.get(row["type"])
+        if key:
+            result[row["project_id"]][key] = row["total"]
+
+    daily = {}
+    for row in events.annotate(day=TruncDate("created_at")).values("project_id", "day", "type").annotate(total=Count("id")).order_by("day"):
+        pid = row["project_id"]
+        day = row["day"].isoformat()
+        daily.setdefault((pid, day), {"date": day, "view": 0, "visit_click": 0, "install": 0})
+        if row["type"] in {"view", "visit_click", "install"}:
+            daily[(pid, day)][row["type"]] = row["total"]
+    for (pid, _), row in daily.items():
+        result[pid]["series"].append(row)
+
+    for row in comments.values("project_id").annotate(total=Count("id")):
+        result[row["project_id"]]["comments_count"] = row["total"]
+    for row in favorites.values("project_id").annotate(total=Count("id")):
+        result[row["project_id"]]["favorites_count"] = row["total"]
+    return projects, result
+
+
+def _parse_stats_range(value):
+    if not isinstance(value, dict):
+        raise ValueError("Période invalide.")
+    from datetime import date, datetime, time
+    start = date.fromisoformat(str(value.get("start", "")))
+    end = date.fromisoformat(str(value.get("end", "")))
+    if end < start:
+        raise ValueError("La date de fin doit suivre la date de début.")
+    return (timezone.make_aware(datetime.combine(start, time.min)),
+            timezone.make_aware(datetime.combine(end, time.max)))
+
+
+@require("dev")
+def dev_statistics_summary(request):
+    """Statistiques agrégées de tous les projets, pour éviter un appel par projet."""
+    if request.method == "GET":
+        since, period = _stats_since(request)
+        if period == "invalid":
+            return err("Période personnalisée invalide.", 400)
+        projects, current = _developer_stats_for_period(request.api_user, since)
+        return ok({"period": period, "projects": [
+            {"project_id": p["id"], "project_name": p["name"], **current[p["id"]]}
+            for p in projects
+        ]})
+    if request.method == "POST":
+        body = json_body(request)
+        if not isinstance(body, dict):
+            return err("Données invalides.", 400)
+        try:
+            current_range = _parse_stats_range(body.get("current"))
+            previous_range = _parse_stats_range(body.get("previous"))
+        except (TypeError, ValueError):
+            return err("Périodes personnalisées invalides.", 400)
+        projects, current = _developer_stats_for_period(request.api_user, current_range)
+        _, previous = _developer_stats_for_period(request.api_user, previous_range)
+        return ok({"projects": [
+            {"project_id": p["id"], "project_name": p["name"],
+             "current": current[p["id"]], "previous": previous[p["id"]]}
+            for p in projects
+        ]})
+    return err("Méthode non autorisée.", 405)
+
+
+@require("dev")
+def dev_all_project_comments(request):
+    if request.method != "GET":
+        return err("Méthode non autorisée.", 405)
+    rows = Comment.objects.filter(project__developer=request.api_user, is_hidden=False).select_related("project").order_by("-created_at")
+    return ok([{
+        "id": c.id, "project_id": c.project_id, "project_name": c.project.name,
+        "author_name": c.author_name, "content": c.content,
+        "created_at": c.created_at.isoformat(),
+    } for c in rows])
+
 
 @require("dev")
 def dev_project_comments(request,project_id):
@@ -2073,7 +2227,9 @@ def public_recommendations(request):
     related = list(CategoryRelation.objects.filter(category__name__in=preferred)
                    .values_list("neighbor__name", flat=True))
     categories = preferred + [x for x in related if x not in preferred]
-    qs = Project.objects.filter(status="PUBLIE", category__in=categories).select_related("developer").defer("icon_data")
+    qs = (Project.objects.filter(status="PUBLIE", category__in=categories)
+          .select_related("developer").defer("icon_data")
+          .annotate(favorites_count=Count("favorites", distinct=True)))
     seen_ids = list(VisitorActivity.objects.filter(visitor=visitor, activity_type="project_open", project__isnull=False)
                     .values_list("project_id", flat=True).distinct())
     qs = qs.exclude(id__in=seen_ids).order_by("-featured", "-created_at")
@@ -2383,17 +2539,25 @@ def admin_message_all_developers(request):
 
 @admin_only
 def admin_publications(request):
-    qs=Project.objects.select_related("developer").all()
+    qs=(Project.objects.select_related("developer").defer("icon_data").all()
+        .annotate(
+            favorites_count=Count("favorites", distinct=True),
+            comments_total=Count("comments", distinct=True),
+            visits_total=Count("events", filter=Q(events__type="view"), distinct=True),
+            installs_total=Count("events", filter=Q(events__type="install"), distinct=True),
+        ))
     s=request.GET.get("search","").strip(); status=request.GET.get("status","").strip()
     if s: qs=qs.filter(Q(name__icontains=s)|Q(developer__username__icontains=s)|Q(developer__first_name__icontains=s))
     if status: qs=qs.filter(status=status)
-    return ok([project_admin(p) for p in qs.order_by("-created_at")])
+    return ok([project_admin(p, include_icon_data=False) for p in qs.order_by("-created_at")])
 
-def project_admin(p):
-    d={**project_public(p),"developer_name":p.developer.get_full_name() or p.developer.username}
-    d["stats"]={"comments":p.comments.count(),
-                 "visits":Event.objects.filter(project=p,type="view").count(),
-                 "downloads":Event.objects.filter(project=p,type="install").count() if p.type=="PWA" else None}
+def project_admin(p, include_icon_data=True):
+    d={**project_public(p, include_icon_data=include_icon_data),"developer_name":p.developer.get_full_name() or p.developer.username}
+    d["stats"]={
+        "comments":getattr(p, "comments_total", None) if getattr(p, "comments_total", None) is not None else p.comments.count(),
+        "visits":getattr(p, "visits_total", None) if getattr(p, "visits_total", None) is not None else Event.objects.filter(project=p,type="view").count(),
+        "downloads":(getattr(p, "installs_total", None) if getattr(p, "installs_total", None) is not None else Event.objects.filter(project=p,type="install").count()) if p.type=="PWA" else None,
+    }
     return d
 
 @admin_only
