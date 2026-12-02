@@ -182,13 +182,12 @@ async function loadOverview(period){
   compareTarget.innerHTML='<div class="overview-state">Comparaison…</div>';
   try{
     const ranges=getPeriodRanges(period);
-    const projectResults=await Promise.all(dashboardProjects.map(async project=>{
-      const [current,previous]=await Promise.all([
-        fetchStatsForPeriod(project,ranges.current),
-        fetchStatsForPeriod(project,ranges.previous)
-      ]);
-      return {project,current,previous};
-    }));
+    const summary=await WebStoreDevAPI.getStatisticsSummary(ranges);
+    const statsById=new Map((summary.projects||[]).map(item=>[String(item.project_id),item]));
+    const projectResults=dashboardProjects.map(project=>{
+      const item=statsById.get(String(project.id))||{};
+      return {project,current:item.current||{},previous:item.previous||{}};
+    });
     const totals=Object.fromEntries(metricDefinitions.map(([key])=>[key,0]));
     projectResults.forEach(({current})=>{
       metricDefinitions.forEach(([key])=>totals[key]+=Number(current?.[key]||0));
