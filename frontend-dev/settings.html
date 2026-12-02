@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#16A34A">
+<title>Paramètres — WEB STORE Dev</title>
+<link rel="manifest" href="../manifest.json">
+<link rel="icon" href="../icons/icon-192.png">
+<link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<div class="app-shell">
+  <aside class="sidebar" id="sidebar">
+    <div class="sidebar-logo">WEB<span>STORE</span></div>
+    <nav class="sidebar-nav" aria-label="Navigation principale">
+      <a href="dashboard.html">Vue générale</a>
+      <a href="projects.html">Mes projets</a>
+      <a href="project-form.html">Publier un projet</a>
+      <a href="statistics.html">Statistiques</a>
+      <a href="comments.html">Commentaires</a>
+      <a href="messages.html">Messages</a>
+      <a href="notifications.html">Notifications</a>
+      <a href="profile.html">Mon profil</a>
+      <a href="settings.html">Paramètres et sécurité</a>
+      <a href="help.html">Centre d'aide</a>
+    
+<a href="https://www.web-store.site/" target="_self">WEBSTORE</a>
+</nav>
+    <div class="sidebar-footer"><button class="sidebar-logout" id="logoutBtn" type="button">Se déconnecter</button></div>
+  </aside>
+
+  <main class="content">
+    <header class="topbar">
+      <button class="menu-toggle" id="menuToggle" type="button" aria-label="Ouvrir le menu">☰</button>
+      <div class="topbar-title">Paramètres</div>
+      <div></div>
+    </header>
+
+    <div class="page settings-page">
+      <div class="settings-heading">
+        <h1>Paramètres et sécurité</h1>
+      </div>
+
+      <section class="settings-section" aria-labelledby="appearanceTitle">
+        <div class="settings-section-heading">
+          <h2 id="appearanceTitle">Apparence</h2>
+        </div>
+        <div class="settings-row settings-theme-row">
+          <div class="settings-row-copy">
+            <h3>Thème</h3>
+            <p>Choisissez l'apparence de votre espace.</p>
+          </div>
+          <div class="theme-options" role="group" aria-label="Choisir le thème">
+            <button class="theme-option" type="button" data-theme-choice="light" aria-pressed="false">Clair</button>
+            <button class="theme-option" type="button" data-theme-choice="dark" aria-pressed="false">Sombre</button>
+            <button class="theme-option" type="button" data-theme-choice="system" aria-pressed="false">Système</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="settings-section" aria-labelledby="accountTitle">
+        <div class="settings-section-heading"><h2 id="accountTitle">Compte</h2></div>
+        <a class="settings-row settings-link-row" href="profile.html">
+          <span class="settings-row-copy"><strong>Informations du profil</strong><small>Nom, coordonnées et photo de profil</small></span>
+          <span class="settings-action">Modifier <span aria-hidden="true">›</span></span>
+        </a>
+      </section>
+
+      <section class="settings-section" aria-labelledby="securityTitle">
+        <div class="settings-section-heading"><h2 id="securityTitle">Sécurité</h2></div>
+        <a class="settings-row settings-link-row" href="profile.html#passwordTitle">
+          <span class="settings-row-copy"><strong>Mot de passe</strong><small>Modifier le mot de passe de votre compte</small></span>
+          <span class="settings-action">Modifier <span aria-hidden="true">›</span></span>
+        </a>
+      </section>
+
+      <section class="settings-section" aria-labelledby="sessionTitle">
+        <div class="settings-section-heading"><h2 id="sessionTitle">Session</h2></div>
+        <div class="settings-row settings-session-row">
+          <div class="settings-row-copy"><strong>Session actuelle</strong><small>Déconnectez-vous de cet appareil.</small></div>
+          <button class="settings-logout" id="logoutNow" type="button">Se déconnecter</button>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+<script src="../js/config.js"></script>
+<script src="../js/api.js"></script>
+<script src="../js/auth.js"></script>
+<script src="../js/dev-shell.js"></script>
+<script>
+  document.getElementById("logoutNow").addEventListener("click", async () => {
+    const button = document.getElementById("logoutNow");
+    button.disabled = true;
+    try { await WebStoreDevAPI.logout(); } catch (_) {}
+    window.location.href = "login.html";
+  });
+</script>
+</body>
+</html>
