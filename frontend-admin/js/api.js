@@ -9,18 +9,30 @@ const WebStoreAdminAPI = (() => {
 // PRODUCTION: define window.WEBSTORE_API_BASE_URL before loading this file,
 // or replace the local fallback above with your deployed backend /api URL.
 const API_BASE_URL = (window.WEBSTORE_API_BASE_URL || "http://127.0.0.1:8000/api").replace(/\/+$/, "");
-  const TOKEN_KEY = "webstore_admin_token";
-  // Supprime une éventuelle ancienne copie persistante du jeton.
-  try { localStorage.removeItem(TOKEN_KEY); } catch (_) {}
+const TOKEN_KEY = "webstore_admin_token";
 
-  function getToken() {
+function getToken() {
+  try {
+    return localStorage.getItem(TOKEN_KEY);
+  } catch (_) {
     return sessionStorage.getItem(TOKEN_KEY);
   }
+}
 
-  function setToken(token) {
+function setToken(token) {
+  try {
+    if (token) {
+      localStorage.setItem(TOKEN_KEY, token);
+      sessionStorage.removeItem(TOKEN_KEY);
+    } else {
+      localStorage.removeItem(TOKEN_KEY);
+      sessionStorage.removeItem(TOKEN_KEY);
+    }
+  } catch (_) {
     if (token) sessionStorage.setItem(TOKEN_KEY, token);
     else sessionStorage.removeItem(TOKEN_KEY);
   }
+}
 
   async function request(path, options = {}) {
     const token = getToken();
