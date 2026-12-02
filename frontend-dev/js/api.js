@@ -3,34 +3,26 @@
 const WebStoreDevAPI = (() => {
 
 const API_BASE_URL = (window.WEBSTORE_API_BASE_URL || "http://127.0.0.1:8000/api").replace(/\/+$/, "");
-const TOKEN_KEY = "webstore_dev_token";
-
-function getToken() {
+  const TOKEN_KEY = "webstore_dev_token";
+  // Migre une session déjà ouverte depuis sessionStorage vers le stockage persistant.
   try {
-    return localStorage.getItem(TOKEN_KEY);
-  } catch (_) {
-    return sessionStorage.getItem(TOKEN_KEY);
-  }
-}
-
-function setToken(token) {
-  try {
-    if (token) {
-      localStorage.setItem(TOKEN_KEY, token);
-      sessionStorage.removeItem(TOKEN_KEY);
-    } else {
-      localStorage.removeItem(TOKEN_KEY);
-      sessionStorage.removeItem(TOKEN_KEY);
+    const legacyToken = sessionStorage.getItem(TOKEN_KEY);
+    if (legacyToken && !localStorage.getItem(TOKEN_KEY)) {
+      localStorage.setItem(TOKEN_KEY, legacyToken);
     }
-  } catch (_) {
-    if (token) sessionStorage.setItem(TOKEN_KEY, token);
-    else sessionStorage.removeItem(TOKEN_KEY);
+    sessionStorage.removeItem(TOKEN_KEY);
+  } catch (_) {}
+
+  function getToken() {
+    try { return localStorage.getItem(TOKEN_KEY); } catch (_) { return null; }
   }
-}
 
   function setToken(token) {
-    if (token) sessionStorage.setItem(TOKEN_KEY, token);
-    else sessionStorage.removeItem(TOKEN_KEY);
+    try {
+      if (token) localStorage.setItem(TOKEN_KEY, token);
+      else localStorage.removeItem(TOKEN_KEY);
+      sessionStorage.removeItem(TOKEN_KEY);
+    } catch (_) {}
   }
 
   async function request(path, options = {}) {
@@ -144,3 +136,4 @@ function setToken(token) {
     removePushSubscription: (endpoint) => request("/dev/push/subscriptions/", { method: "DELETE", body: JSON.stringify({ endpoint }) }),
   };
 })();
+        
