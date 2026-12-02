@@ -100,6 +100,14 @@ const API_BASE_URL = (window.WEBSTORE_API_BASE_URL || "http://127.0.0.1:8000/api
       return request(`/dev/projects/${id}/stats/${query ? `?${query}` : ""}`);
     },
     getProjectComments: (id) => request(`/dev/projects/${id}/comments/`),
+    getStatisticsSummary: (params = {}) => {
+      if (params.current && params.previous) {
+        return request("/dev/statistics/summary/", { method: "POST", body: JSON.stringify(params) });
+      }
+      const query = new URLSearchParams(params).toString();
+      return request(`/dev/statistics/summary/${query ? `?${query}` : ""}`);
+    },
+    getAllProjectComments: () => request("/dev/comments/"),
 
     // Messagerie
     getMessages: () => request("/dev/messages/"),
