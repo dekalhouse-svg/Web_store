@@ -549,3 +549,52 @@ tbody tr:last-child td { border-bottom:0; }
 .report-description { margin-top:7px; white-space:pre-wrap; overflow-wrap:anywhere; color:#BDCCC3; font-size:12px; line-height:1.6; }
 .report-actions { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin-top:15px; }
 @media(max-width:600px){.report-head{display:block}.report-head time{display:block;margin-top:8px}}
+
+/* DEKAL HOUSE ADMIN — palette harmonisée avec l'espace développeur */
+:root {
+ --color-bg:#F3F6F4; --color-surface:#FFFFFF; --color-surface-alt:#F7FAF8;
+ --color-border:#E1E8E3; --color-text:#17231A; --color-text-muted:#6B7B71;
+ --color-accent:#16A34A; --color-accent-soft:#E8F7ED;
+ --color-warning:#D97706; --color-warning-soft:#FEF3E2;
+ --color-danger:#DC2626; --color-danger-soft:#FDEDEC;
+ --color-success:#16A34A; --color-success-soft:#E8F7ED;
+}
+html{color-scheme:light}
+body{background:#F3F6F4;color:#17231A;line-height:1.5}
+.sidebar{background:#12291B!important;color:#C9DACF;border-right:1px solid #203D2B!important;box-shadow:8px 0 28px #0f291914!important}
+.sidebar-logo{color:#F4FBF6!important}.sidebar-logo strong{color:#55C982!important}
+.sidebar-nav a{color:#C9DACF!important;border:1px solid transparent;border-radius:9px!important;transition:background .16s,color .16s}
+.sidebar-nav a:hover{background:#1A3524!important;color:#fff!important;transform:none!important}
+.sidebar-nav a.active{color:#fff!important;background:#1B3C27!important;border-color:#2B6040!important;box-shadow:inset 3px 0 #35B96B!important}
+.sidebar-logout{color:#D5E5DA!important;border-color:#355341!important;border-radius:9px!important}
+.sidebar-logout:hover{background:#dc26261f!important;border-color:#b96b6b!important;color:#fff!important}
+.content{min-width:0;background:#F3F6F4}
+.topbar{background:rgba(255,255,255,.97)!important;border-bottom:1px solid #E1E8E3!important;box-shadow:0 2px 10px #152e3108;color:#17231A}
+.topbar-title{color:#17231A;font-weight:650}
+.menu-toggle{background:#fff!important;color:#263D2E!important;border-color:#E1E8E3!important}
+.page{color:#17231A}
+.card,.stat-card,.passkey-item,.report-item{background:#fff!important;border:1px solid #E1E8E3!important;box-shadow:0 8px 28px #152e310a!important;color:#17231A}
+.card{border-radius:14px!important}.stat-card{border-radius:13px!important}
+.stat-card .value{color:#193B27!important}.stat-card .label,.detail-label{color:#6B7B71}
+.stat-card-link:hover{background:#F7FCF8!important;border-color:#9BD5AF!important}
+.stat-card-arrow{color:#32965A!important}
+.search-input,.field input,.field select,.field textarea,textarea{background:#fff;color:#17231A;border-color:#E1E8E3}
+.search-input:focus,.field input:focus,.field select:focus,.field textarea:focus,textarea:focus,input:focus,select:focus{border-color:#55B879!important;box-shadow:0 0 0 3px #16a34a1a!important;outline:none}
+.btn,.btn-success{background:#16A34A!important;color:#fff!important;border-radius:9px!important;box-shadow:none!important}
+.btn:hover,.btn-success:hover{background:#12833C!important}
+.btn-outline,.btn-secondary{background:#fff!important;color:#263D2E!important;border:1px solid #E1E8E3!important;box-shadow:none!important}
+.btn-outline:hover,.btn-secondary:hover{background:#F2F8F4!important}
+.btn-warning{background:#D97706!important}.btn-danger{background:#DC2626!important}
+.link-action{color:#168044!important}
+.status-pill,.status-badge{background:#E8F7ED!important;color:#187A3B!important;border-color:#CDEBD6!important}
+.status-EN_ATTENTE{background:#FEF3E2!important;color:#A85C08!important;border-color:#F5D9A9!important}
+.status-REJETE,.status-SUSPENDU{background:#FDEDEC!important;color:#B42318!important;border-color:#F6C9C5!important}
+.status-BROUILLON{background:#F1F4F2!important;color:#64736A!important}
+thead th{background:#F4F8F5!important;color:#627469!important;border-color:#E1E8E3!important}
+th,td{border-color:#E1E8E3!important}tbody tr:hover{background:#F6FAF7!important}
+.reason-box{background:#F4F8F5!important;color:#5F7065!important}
+.auth-wrap{background:#12291B!important}.auth-card{background:#fff!important;border:1px solid #E1E8E3!important;box-shadow:0 18px 55px #00000029}
+.auth-card h1{color:#17231A}.auth-logo strong{color:#16A34A!important}
+.form-message.success{background:#E8F7ED!important;color:#187A3B!important}
+.form-message.error{background:#FDEDEC!important;color:#B42318!important}
+@media(max-width:860px){.sidebar{box-shadow:18px 0 45px #0003!important}.page{padding:18px 14px 28px}}
