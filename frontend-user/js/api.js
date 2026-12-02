@@ -33,18 +33,40 @@
     trackSponsoredEvent: (id, type) => request(`/sponsored-campaign/${encodeURIComponent(id)}/event/`, { method: "POST", headers: visitorHeaders(), body: JSON.stringify({ type }) }).catch(() => null),
     getProjects: async (params = {}) => {
       const base = new URLSearchParams(params);
-      const all = [];
       const pageSize = 100;
-      for (let page = 1; page <= 100; page += 1) {
+      const fetchPage = async page => {
         const query = new URLSearchParams(base);
         query.set('page', String(page));
         query.set('page_size', String(pageSize));
         const batch = await request(`/projects/?${query.toString()}`);
         if (!Array.isArray(batch)) throw new Error('Réponse du catalogue invalide.');
-        all.push(...batch);
-        if (batch.length < pageSize) break;
+        return batch;
+      };
+      const first = await fetchPage(1);
+      const all = [...first];
+      if (first.length < pageSize) return all;
+      // Charge plusieurs pages en parallèle au lieu d'attendre chaque aller-retour réseau.
+      for (let start = 2; start <= 100; start += 4) {
+        const pages = await Promise.all([0, 1, 2, 3].map(offset => fetchPage(start + offset)));
+        for (const batch of pages) {
+          all.push(...batch);
+          if (batch.length < pageSize) return all;
+        }
       }
       return all;
+    },
+    getFavoriteStatuses: async slugs => {
+      const unique = [...new Set((Array.isArray(slugs) ? slugs : []).filter(x => typeof x === 'string'))];
+      const chunks = [];
+      for (let i = 0; i < unique.length; i += 500) chunks.push(unique.slice(i, i + 500));
+      const favorites = [];
+      for (let i = 0; i < chunks.length; i += 4) {
+        const batches = await Promise.all(chunks.slice(i, i + 4).map(slugs => request('/favorites/status/', {
+          method: 'POST', headers: visitorHeaders(), body: JSON.stringify({ slugs })
+        })));
+        batches.forEach(batch => { if (Array.isArray(batch?.favorites)) favorites.push(...batch.favorites); });
+      }
+      return favorites;
     },
     getProject: slug => request(`/projects/${encodeURIComponent(slug)}/`),
     getAssetUrl: path => /^(https?:\/\/|data:)/i.test(path || '') ? path : `${API_BASE_URL}${String(path || '').startsWith('/') ? '' : '/'}${path || ''}`,

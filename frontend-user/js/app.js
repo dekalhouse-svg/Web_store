@@ -6,12 +6,23 @@ function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&l
 function initials(v){return String(v||'WS').trim().split(/\s+/).map(x=>x[0]).join('').slice(0,2).toUpperCase()}
 function applyIcon(box,p){const src=p.icon_url||p.icon_data;if(!box||!src)return;const img=new Image();img.alt='';img.loading='lazy';img.src=/^(data:|https?:\/\/)/i.test(src)?src:WebStoreAPI.getAssetUrl(src);img.onerror=()=>img.remove();box.replaceChildren(img)}
 document.addEventListener('DOMContentLoaded',initStore);
-async function initStore(){registerSW();bindInstall();bindOffline();bindSearch();bindFilters();try{await WebStoreAPI.trackVisitor()}catch(e){console.warn('Suivi visiteur indisponible',e)}
+async function initStore(){registerSW();bindInstall();bindOffline();bindSearch();bindFilters();
+ const visitorReady=WebStoreAPI.trackVisitor().catch(e=>{console.warn('Suivi visiteur indisponible',e);return null});
  const q=new URLSearchParams(location.search), requested=q.get('category')||q.get('selected'); favoritesOnly=q.get('favorites')==='1';
  const results=await Promise.allSettled([WebStoreAPI.getCategories(),WebStoreAPI.getProjects()]);
  if(results[0].status==='fulfilled'){categories=Array.isArray(results[0].value)?results[0].value:[];renderCategories()}
- if(results[1].status==='fulfilled'){allProjects=Array.isArray(results[1].value)?results[1].value:[];if(requested){activeFilter=`category:${requested}`;const chosen=categories.find(c=>c.slug===requested);if(chosen)WebStoreAPI.trackActivity({type:'category',category:chosen.name})}await loadFavoriteStates();await loadRecommendations();await loadSponsoredCampaign();if(favoritesOnly)document.getElementById('favoritesNav')?.classList.add('is-active');renderProjects()}else showProjectError();
- if(results[1].status==='fulfilled')window.dispatchEvent(new Event('webstore:content-ready'));
+ if(results[1].status==='fulfilled'){
+  allProjects=Array.isArray(results[1].value)?results[1].value:[];
+  if(requested){activeFilter=`category:${requested}`;const chosen=categories.find(c=>c.slug===requested);if(chosen)WebStoreAPI.trackActivity({type:'category',category:chosen.name})}
+  if(favoritesOnly)await visitorReady;
+  if(favoritesOnly)await loadFavoriteStates();
+  if(favoritesOnly)document.getElementById('favoritesNav')?.classList.add('is-active');
+  renderProjects();window.dispatchEvent(new Event('webstore:content-ready'));
+  await visitorReady;
+  const favoriteTask=favoritesOnly?Promise.resolve():loadFavoriteStates().then(renderProjects);
+  await Promise.allSettled([favoriteTask,loadRecommendations(),loadSponsoredCampaign()]);
+  if(favoritesOnly)renderProjects();
+ }else{showProjectError();}
 }
 
 async function loadSponsoredCampaign(){
@@ -51,8 +62,8 @@ async function loadSponsoredCampaign(){
  }catch(error){console.warn('Publicités indisponibles',error)}
 }
 async function loadRecommendations(){const section=document.getElementById('recommendationSection'),list=document.getElementById('recommendationList');if(!section||!list)return;try{const items=await WebStoreAPI.getRecommendations();if(Array.isArray(items)&&items.length){list.replaceChildren(...items.map(buildRow));section.hidden=false}else section.hidden=true}catch(_){section.hidden=true}}
-async function loadFavoriteStates(){if(!allProjects.length)return;await Promise.allSettled(allProjects.map(async p=>{const d=await WebStoreAPI.getFavorite(p.slug);p.favorites_count=d.favorites_count??p.favorites_count??0;if(d.is_favorite)favoriteSlugs.add(p.slug)}))}
-function registerSW(){if(!('serviceWorker'in navigator))return;navigator.serviceWorker.register('./service-worker.js',{updateViaCache:'none'}).then(r=>r.update().catch(()=>{})).catch(()=>{})}
+async function loadFavoriteStates(){if(!allProjects.length)return;try{const slugs=await WebStoreAPI.getFavoriteStatuses(allProjects.map(p=>p.slug));favoriteSlugs=new Set(slugs)}catch(error){console.warn('Favoris indisponibles',error)}}
+function registerSW(){if(!('serviceWorker'in navigator))return;navigator.serviceWorker.register('./service-worker.js',{updateViaCache:'none'}).catch(()=>{})}
 function bindSearch(){const i=document.getElementById('search'),c=document.getElementById('clearSearch');let searchTimer=null,lastLogged='';const submitSearch=()=>{if(!i)return;const query=i.value.trim();i.blur();renderProjects();if(query){document.getElementById('popularSection')?.scrollIntoView({behavior:'smooth',block:'start'})}};i?.addEventListener('input',()=>{if(c)c.hidden=!i.value;favoritesOnly=false;renderProjects();clearTimeout(searchTimer);const query=i.value.trim();if(query.length>=2&&query!==lastLogged){searchTimer=setTimeout(()=>{lastLogged=query;WebStoreAPI.trackActivity({type:'search',query,results_count:filtered().length})},700)}});i?.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();submitSearch()}});i?.addEventListener('change',()=>{const query=i.value.trim();if(query.length>=2&&query!==lastLogged){lastLogged=query;WebStoreAPI.trackActivity({type:'search',query,results_count:filtered().length});submitSearch()}});c?.addEventListener('click',()=>{i.value='';c.hidden=true;lastLogged='';renderProjects();i.focus()})}
 function bindFilters(){document.querySelectorAll('.catalog-tab[data-filter]').forEach(b=>b.addEventListener('click',()=>{favoritesOnly=false;activeFilter=b.dataset.filter;setActive(b);if(activeFilter.startsWith('category:')){const cat=categories.find(c=>c.slug===activeFilter.slice(9));if(cat)WebStoreAPI.trackActivity({type:'category',category:cat.name})}renderProjects()}));document.getElementById('favoritesNav')?.addEventListener('click',()=>{favoritesOnly=!favoritesOnly;document.getElementById('favoritesNav').classList.toggle('is-active',favoritesOnly);renderProjects();document.getElementById('popularSection').scrollIntoView({behavior:'smooth'})});document.getElementById('showAllProjects')?.addEventListener('click',()=>{favoritesOnly=false;activeFilter='all';setActive(document.querySelector('[data-filter="all"]'));renderProjects()})}
 function setActive(sel){document.querySelectorAll('.catalog-tab[data-filter]').forEach(b=>b.classList.toggle('is-active',b===sel))}
