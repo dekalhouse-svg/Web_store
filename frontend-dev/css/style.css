@@ -494,3 +494,36 @@ html[data-theme="dark"] .settings-logout:hover{background:#402727}
  .settings-session-row{align-items:stretch}
  .settings-logout{align-self:flex-start}
 }
+
+
+/* Mise en évidence du lien WEB STORE */
+.sidebar-nav a[href="https://www.web-store.site/"] {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 9px;
+    margin-top: 14px;
+    padding: 13px;
+    color: #15803d !important;
+    background: linear-gradient(135deg, #ecfdf5, #dcfce7);
+    border: 1px solid #86efac;
+    border-radius: 11px;
+    font-weight: 700;
+    letter-spacing: .3px;
+    box-shadow: 0 3px 10px rgba(22, 163, 74, .08);
+    transition: all .2s ease;
+}
+
+.sidebar-nav a[href="https://www.web-store.site/"]:hover {
+    background: #16a34a;
+    color: #fff !important;
+    border-color: #16a34a;
+    transform: translateY(-2px);
+    box-shadow: 0 5px 14px rgba(22, 163, 74, .2);
+}
+
+html[data-theme="dark"] .sidebar-nav a[href="https://www.web-store.site/"] {
+    background: rgba(22, 163, 74, .13);
+    color: #4ade80 !important;
+    border-color: rgba(74, 222, 128, .3);
+}
