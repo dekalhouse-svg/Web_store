@@ -5,7 +5,7 @@
 const slug=new URLSearchParams(location.search).get('slug');let project=null,favorite=false;
 const heart='<svg viewBox="0 0 24 24"><path d="M20.8 8.8c0 5.2-8.8 10.1-8.8 10.1S3.2 14 3.2 8.8A4.7 4.7 0 0 1 12 6.2a4.7 4.7 0 0 1 8.8 2.6Z"/></svg>';
 function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-function safeUrl(v){try{const u=new URL(String(v||''));return ['http:','https:'].includes(u.protocol)?u.href:''}catch(_){return ''}}
+function safeUrl(v){try{const cleaned=String(v??'').replace(/\\s+/g,'');const u=new URL(cleaned);return ['http:','https:'].includes(u.protocol)&&u.hostname?u.href:''}catch(_){return ''}}
 function ready(){window.dispatchEvent(new Event('webstore:content-ready'))}
 function hasTrackingConsent(){try{return JSON.parse(localStorage.getItem('webstore_terms_acceptance')||'null')?.version==='2026-11-13-v2'}catch(_){return false}}
 let projectTrackingSent=false;
