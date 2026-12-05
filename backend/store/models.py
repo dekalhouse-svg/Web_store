@@ -383,3 +383,23 @@ class NotificationReminderLog(models.Model):
 
     class Meta:
         ordering = ["-sent_at"]
+
+
+class LoginLockout(models.Model):
+    """Verrouillage temporaire partagé par adresse e-mail et par IP."""
+    scope = models.CharField(max_length=12, choices=[("email", "E-mail"), ("ip", "Adresse IP")])
+    key_hash = models.CharField(max_length=64)
+    failed_attempts = models.PositiveSmallIntegerField(default=0)
+    blocked_until = models.DateTimeField(null=True, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["scope", "key_hash"], name="store_login_lockout_scope_key")]
+
+
+class EmailSendQuota(models.Model):
+    """Quota d'envoi d'e-mails sur une fenêtre glissante de 24 heures."""
+    key_hash = models.CharField(max_length=64, unique=True)
+    window_started_at = models.DateTimeField(db_index=True)
+    count = models.PositiveSmallIntegerField(default=0)
+    updated_at = models.DateTimeField(auto_now=True)

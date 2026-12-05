@@ -27,4 +27,14 @@ class CORSMiddleware:
         response["X-Content-Type-Options"] = "nosniff"
         response["Referrer-Policy"] = "strict-origin-when-cross-origin"
         response["X-Frame-Options"] = "DENY"
+        response["X-Permitted-Cross-Domain-Policies"] = "none"
+        # Les réponses authentifiées et les flux de récupération ne doivent pas
+        # être conservés dans les caches partagés ou du navigateur.
+        if request.path.startswith(("/api/admin/", "/api/dev/")) or request.path in {
+            "/api/admin/login/", "/api/dev/login/", "/api/dev/password-reset/",
+            "/api/dev/password-reset/confirm/",
+        }:
+            response["Cache-Control"] = "no-store, no-cache, must-revalidate, private"
+            response["Pragma"] = "no-cache"
+            response["Expires"] = "0"
         return response

@@ -20,7 +20,7 @@ from django.db.models import Count, Q, Sum
 from django.db.models.functions import TruncDate
 from django.utils import timezone
 from django.utils.text import slugify
-from .models import DeveloperProfile, Category, Project, Comment, Report, Event, AuthToken, Message, ModerationLog, Visitor, EmailCode, PendingDeveloperRegistration, Favorite, CommentReport, VisitorActivity, CategoryRelation, SponsoredCampaign, SponsoredCampaignEvent, LoginAttemptByIP, RateLimitBucket, AdminPasskey, AdminAuthChallenge, Notification, PushSubscription, AdminRole
+from .models import DeveloperProfile, Category, Project, Comment, Report, Event, AuthToken, Message, ModerationLog, Visitor, EmailCode, PendingDeveloperRegistration, Favorite, CommentReport, VisitorActivity, CategoryRelation, SponsoredCampaign, SponsoredCampaignEvent, LoginAttemptByIP, RateLimitBucket, LoginLockout, EmailSendQuota, AdminPasskey, AdminAuthChallenge, Notification, PushSubscription, AdminRole
 from .telegram_security import notify_admin_login
 
 def json_body(request):
@@ -55,8 +55,23 @@ ADMIN_API_TOKEN_TTL = timedelta(hours=12)
 
 
 def _client_ip(request):
-    # REMOTE_ADDR évite de faire confiance à un X-Forwarded-For fourni par le client.
-    return (request.META.get("REMOTE_ADDR") or "unknown")[:64]
+    """IP du visiteur derrière Render/Cloudflare, sans faire confiance à X-Forwarded-For.
+
+    Render place l'application derrière Cloudflare ; CF-Connecting-IP est ajouté
+    par l'edge Cloudflare et contient une seule adresse. Le fallback REMOTE_ADDR
+    conserve le fonctionnement en local et sur les déploiements sans Cloudflare.
+    """
+    forwarded = (request.META.get("HTTP_CF_CONNECTING_IP") or "").strip()
+    if forwarded:
+        try:
+            return ipaddress.ip_address(forwarded).compressed[:64]
+        except ValueError:
+            pass
+    remote = (request.META.get("REMOTE_ADDR") or "").strip()
+    try:
+        return ipaddress.ip_address(remote).compressed[:64]
+    except ValueError:
+        return "unknown"
 
 
 def _rate_limited(request, scope, limit, window_seconds, identity=""):
@@ -312,7 +327,7 @@ def project_detail_public(p):
 @csrf_exempt
 def visitor_track(request):
     if request.method != "POST": return err("Méthode non autorisée.",405)
-    if _rate_limited(request, "visitor_track", 300, 600, identity=hash_token(request.META.get("HTTP_USER_AGENT", "")[:200])):
+    if _rate_limited(request, "visitor_track", 300, 600):
         return err("Trop de demandes d'identification. Réessayez plus tard.", 429)
 
     raw_token = request.headers.get("X-Visitor-Token", "").strip()
@@ -875,7 +890,11 @@ def dev_register(request):
     """Crée une inscription provisoire ; User n'est créé qu'après validation e-mail."""
     if request.method != "POST":
         return err("Méthode non autorisée.", 405)
+    if _rate_limited(request, "dev_register_ip", 30, 3600):
+        return err("Trop de demandes d'inscription. Réessayez plus tard.", 429)
     b = json_body(request)
+    if not isinstance(b, dict):
+        return err("Données d'inscription invalides.", 400)
     full = str(b.get("full_name", "")).strip()[:150]
     username = str(b.get("username", "")).strip()[:150]
     email = str(b.get("email", "")).strip().lower()
@@ -912,6 +931,10 @@ def dev_register(request):
     cooldown = getattr(settings, "EMAIL_RESEND_COOLDOWN_SECONDS", 60)
     if existing and (now - existing.last_sent_at).total_seconds() < cooldown:
         return err("Veuillez patienter avant de demander un nouveau code.", 429)
+    if not _consume_email_quota(f"verification:{email}", 5):
+        return err("Limite quotidienne d'envoi de codes atteinte pour cette adresse e-mail.", 429)
+    if not _consume_email_quota(f"verification_ip:{_client_ip(request)}", 20):
+        return err("Trop de codes de vérification demandés depuis cette connexion aujourd'hui.", 429)
 
     code = f"{secrets.randbelow(1000000):06d}"
     try:
@@ -952,7 +975,11 @@ def dev_register(request):
 def dev_verify_email(request):
     if request.method != "POST":
         return err("Méthode non autorisée.", 405)
+    if _rate_limited(request, "dev_verify_email_ip", 30, 3600):
+        return err("Trop de tentatives de vérification. Réessayez plus tard.", 429)
     b = json_body(request)
+    if not isinstance(b, dict):
+        return err("Données de vérification invalides.", 400)
     email = str(b.get("email", "")).strip().lower()
     code = str(b.get("code", "")).strip()
     if not re.fullmatch(r"\d{6}", code):
@@ -1022,13 +1049,22 @@ def dev_verify_email(request):
 def dev_resend_code(request):
     if request.method != "POST":
         return err("Méthode non autorisée.", 405)
-    email = str(json_body(request).get("email", "")).strip().lower()
+    if _rate_limited(request, "dev_resend_code_ip", 20, 3600):
+        return err("Trop de demandes de code depuis cette connexion. Réessayez plus tard.", 429)
+    body = json_body(request)
+    if not isinstance(body, dict):
+        return err("Données de vérification invalides.", 400)
+    email = str(body.get("email", "")).strip().lower()[:254]
+    if not _consume_email_quota(f"verification_ip:{_client_ip(request)}", 20):
+        return err("Trop de codes de vérification demandés depuis cette connexion aujourd'hui.", 429)
     pending = PendingDeveloperRegistration.objects.filter(email__iexact=email).first()
     if pending:
         now = timezone.now()
         cooldown = getattr(settings, "EMAIL_RESEND_COOLDOWN_SECONDS", 60)
         if (now - pending.last_sent_at).total_seconds() < cooldown:
             return err("Veuillez patienter avant de demander un nouveau code.", 429)
+        if not _consume_email_quota(f"verification:{email}", 5):
+            return err("Limite quotidienne d'envoi de codes atteinte pour cette adresse e-mail.", 429)
         code = f"{secrets.randbelow(1000000):06d}"
         if not _send_pending_registration_code(pending, code):
             return err("Impossible d'envoyer le code pour le moment.", 503)
@@ -1042,6 +1078,12 @@ def dev_resend_code(request):
     # Compatibilité avec les anciennes inscriptions non vérifiées.
     user = User.objects.filter(email__iexact=email).first()
     if user and hasattr(user, "developer_profile") and not user.developer_profile.email_verified:
+        existing = EmailCode.objects.filter(user=user, purpose="verification").first()
+        cooldown = getattr(settings, "EMAIL_RESEND_COOLDOWN_SECONDS", 60)
+        if existing and (timezone.now() - existing.last_sent_at).total_seconds() < cooldown:
+            return err("Veuillez patienter avant de demander un nouveau code.", 429)
+        if not _consume_email_quota(f"verification:{email}", 5):
+            return err("Limite quotidienne d'envoi de codes atteinte pour cette adresse e-mail.", 429)
         sent, result = _issue_email_code(user, "verification")
         if not sent and result == "send_failed":
             return err("Impossible d'envoyer le code pour le moment.", 503)
@@ -1054,45 +1096,90 @@ LOGIN_MAX_FAILED_ATTEMPTS = 3
 LOGIN_BLOCK_SECONDS = 45
 
 
+def _login_lockout(scope, key_material):
+    key_hash = hash_token(str(key_material))
+    return LoginLockout.objects.filter(scope=scope, key_hash=key_hash).first()
+
+
+def _login_lockout_blocked(scope, key_material, now=None):
+    row = _login_lockout(scope, key_material)
+    now = now or timezone.now()
+    return bool(row and row.blocked_until and row.blocked_until > now)
+
+
+def _record_login_failure(scope, key_material, now):
+    key_hash = hash_token(str(key_material))
+    row, _ = LoginLockout.objects.get_or_create(scope=scope, key_hash=key_hash, defaults={"failed_attempts": 0})
+    row = LoginLockout.objects.select_for_update().get(pk=row.pk)
+    if row.blocked_until and row.blocked_until > now:
+        return True
+    # Les échecs se cumulent sur une fenêtre de 15 minutes, pas à vie.
+    if row.updated_at <= now - timedelta(minutes=15):
+        row.failed_attempts = 0
+        row.blocked_until = None
+    if row.blocked_until and row.blocked_until <= now:
+        row.failed_attempts = 0
+        row.blocked_until = None
+    row.failed_attempts += 1
+    if row.failed_attempts >= LOGIN_MAX_FAILED_ATTEMPTS:
+        row.blocked_until = now + timedelta(seconds=LOGIN_BLOCK_SECONDS)
+    row.save(update_fields=["failed_attempts", "blocked_until", "updated_at"])
+    if secrets.randbelow(500) == 0:
+        LoginLockout.objects.filter(updated_at__lt=now - timedelta(days=14)).delete()
+    return bool(row.blocked_until and row.blocked_until > now)
+
+
 def _authenticate_limited(email, kind, password, request=None, allow_inactive=False):
-    """Authentifie un compte avec un compteur d'échecs persistant par e-mail/espace."""
-    email = email.strip().lower()[:254]
+    """Authentifie avec verrouillage indépendant par IP et par e-mail (45 s)."""
+    email = str(email or "").strip().lower()[:254]
     if not email or not isinstance(password, str):
         return None, False
-
-    ip_material = _client_ip(request) if request is not None else "unknown"
-    if request is not None:
-        ip_material += ":" + request.META.get("HTTP_USER_AGENT", "")[:200]
-    ip_hash = hash_token(ip_material)
+    ip = _client_ip(request) if request is not None else "unknown"
+    email_key, ip_key = f"{kind}:{email}", ip
     with transaction.atomic():
-        attempt, _ = LoginAttemptByIP.objects.get_or_create(email=email, kind=kind, ip_hash=ip_hash)
-        attempt = LoginAttemptByIP.objects.select_for_update().get(pk=attempt.pk)
         now = timezone.now()
-        if attempt.blocked_until and attempt.blocked_until > now:
+        if _login_lockout_blocked("email", email_key, now) or _login_lockout_blocked("ip", ip_key, now):
             return None, True
-        if attempt.blocked_until and attempt.blocked_until <= now:
-            attempt.failed_attempts = 0
-            attempt.blocked_until = None
-
         user_record = User.objects.filter(email__iexact=email)
         if kind == "admin":
             user_record = user_record.filter(is_staff=True)
         user_row = user_record.only("username", "password", "is_active").first()
         username = user_row.username if user_row else "__invalid_login__"
-        user = None
         if user_row and allow_inactive and not user_row.is_active and check_password(password, user_row.password):
             user = user_row
         else:
             user = authenticate(username=username, password=password)
         if user:
-            attempt.delete()
+            for scope, material in (("email", email_key), ("ip", ip_key)):
+                LoginLockout.objects.filter(scope=scope, key_hash=hash_token(material)).delete()
             return user, False
+        email_blocked = _record_login_failure("email", email_key, now)
+        ip_blocked = _record_login_failure("ip", ip_key, now)
+        return None, bool(email_blocked or ip_blocked)
 
-        attempt.failed_attempts += 1
-        if attempt.failed_attempts >= LOGIN_MAX_FAILED_ATTEMPTS:
-            attempt.blocked_until = now + timedelta(seconds=LOGIN_BLOCK_SECONDS)
-        attempt.save(update_fields=["failed_attempts", "blocked_until", "updated_at"])
-        return None, False
+
+def _consume_email_quota(key_material, limit, now=None):
+    """Quota atomique sur 24 h, partagé entre les workers."""
+    now = now or timezone.now()
+    key_hash = hash_token(str(key_material))
+    try:
+        with transaction.atomic():
+            row, created = EmailSendQuota.objects.get_or_create(
+                key_hash=key_hash, defaults={"window_started_at": now, "count": 1})
+            row = EmailSendQuota.objects.select_for_update().get(pk=row.pk)
+            if not created:
+                if row.window_started_at <= now - timedelta(hours=24):
+                    row.window_started_at, row.count = now, 1
+                elif row.count >= limit:
+                    return False
+                else:
+                    row.count += 1
+                row.save(update_fields=["window_started_at", "count", "updated_at"])
+            if secrets.randbelow(500) == 0:
+                EmailSendQuota.objects.filter(updated_at__lt=now - timedelta(days=30)).delete()
+            return row.count <= limit
+    except Exception:
+        return False
 
 
 @csrf_exempt
@@ -1117,7 +1204,7 @@ def dev_logout(request):
 def dev_login(request):
     if request.method != "POST":
         return err("Méthode non autorisée.", 405)
-    if _rate_limited(request, "dev_login_ip", 20, 300, identity=hash_token(request.META.get("HTTP_USER_AGENT", "")[:200])):
+    if _rate_limited(request, "dev_login_ip", 20, 300):
         return err("Trop de tentatives depuis cette connexion. Réessayez plus tard.", 429)
     b = json_body(request)
     if not isinstance(b, dict):
@@ -1151,7 +1238,7 @@ def dev_login(request):
 def dev_suspension_appeal(request):
     if request.method != "POST":
         return err("Méthode non autorisée.", 405)
-    if _rate_limited(request, "dev_suspension_appeal", 8, 3600, identity=hash_token(request.META.get("HTTP_USER_AGENT", "")[:200])):
+    if _rate_limited(request, "dev_suspension_appeal", 8, 3600):
         return err("Trop de tentatives. Réessayez plus tard.", 429)
     data = json_body(request)
     email = str(data.get("email", "")).strip().lower()
@@ -1187,7 +1274,18 @@ def dev_suspension_appeal(request):
 def dev_password_reset(request):
     if request.method != "POST":
         return err("Méthode non autorisée.", 405)
-    email = str(json_body(request).get("email", "")).strip().lower()
+    if _rate_limited(request, "password_reset_ip", 10, 86400):
+        return _generic_reset_response()
+    body = json_body(request)
+    if not isinstance(body, dict):
+        return _generic_reset_response()
+    email = str(body.get("email", "")).strip().lower()[:254]
+    if not email:
+        return _generic_reset_response()
+    # Trois e-mails maximum par adresse sur toute période de 24 h,
+    # indépendamment de l'adresse IP utilisée.
+    if not _consume_email_quota(f"password_reset:{email}", 3):
+        return _generic_reset_response()
     user = User.objects.filter(email__iexact=email).first()
     if user and hasattr(user, "developer_profile"):
         sent, result = _issue_email_code(user, "password_reset")
@@ -1203,12 +1301,16 @@ def dev_password_reset(request):
 def dev_password_reset_confirm(request):
     if request.method != "POST":
         return err("Méthode non autorisée.", 405)
+    if _rate_limited(request, "password_reset_confirm_ip", 20, 3600):
+        return err("Trop de tentatives. Réessayez plus tard.", 429)
     b = json_body(request)
+    if not isinstance(b, dict):
+        return err("Données de réinitialisation invalides.", 400)
     email = str(b.get("email", "")).strip().lower()
     code = str(b.get("code", "")).strip()
     password = b.get("new_password", "")
-    if not isinstance(password, str) or len(password) < 8:
-        return err("Le mot de passe doit contenir au moins 8 caractères.")
+    if not isinstance(password, str) or len(password) < 12:
+        return err("Le mot de passe doit contenir au moins 12 caractères.")
 
     user = User.objects.filter(email__iexact=email).first()
     if not user or not hasattr(user, "developer_profile"):
@@ -1280,8 +1382,8 @@ def dev_password_change(request):
         return err("Le mot de passe actuel est incorrect.", 400)
     if new_password != confirm_password:
         return err("Les nouveaux mots de passe ne correspondent pas.", 400)
-    if len(new_password) < 8:
-        return err("Le nouveau mot de passe doit contenir au moins 8 caractères.", 400)
+    if len(new_password) < 12:
+        return err("Le nouveau mot de passe doit contenir au moins 12 caractères.", 400)
     try:
         validate_password(new_password, user=user)
     except ValidationError as exc:
@@ -2031,7 +2133,7 @@ def admin_passkey_fallback_verify(request):
 def admin_login(request):
     if request.method != "POST":
         return err("Méthode non autorisée.", 405)
-    if _rate_limited(request, "admin_login_ip", 20, 300, identity=hash_token(request.META.get("HTTP_USER_AGENT", "")[:200])):
+    if _rate_limited(request, "admin_login_ip", 20, 300):
         return err("Trop de tentatives depuis cette connexion. Réessayez plus tard.", 429)
     b = json_body(request)
     if not isinstance(b, dict):
