@@ -314,3 +314,38 @@ body.searching-projects #recommendationSection,
 body.searching-projects #recentSection,
 body.searching-projects #categorySection { display: none !important; }
 body.searching-projects .home-content { padding-top: 14px; }
+
+
+/* Thème global WEB STORE */
+html.theme-dark{color-scheme:dark;--text:#e7eee9;--muted:#a5b3aa;--line:#34443a;--surface:#1b2920;--background:#101a14;--green-soft:#1d3525;--green-pale:#203a29;--shadow:0 8px 24px rgba(0,0,0,.18)}
+html.theme-dark body{background:var(--background);color:var(--text)}
+html.theme-dark .inner-header,html.theme-dark .site-footer,html.theme-dark .bottom-navigation{background:#17231b;border-color:#304136;color:var(--text)}
+html.theme-dark .inner-title,html.theme-dark .section-heading h2,html.theme-dark .welcome-block h1{color:var(--text)}
+html.theme-dark .project-row,html.theme-dark .project-detail-card,html.theme-dark .category-card,html.theme-dark .developer-project-card,html.theme-dark .information-item,html.theme-dark .settings-row,html.theme-dark .about-panel,html.theme-dark .help-card,html.theme-dark .faq-item,html.theme-dark .faq-item summary,html.theme-dark .faq-answer,html.theme-dark .contact-panel{background:#1b2920!important;color:var(--text)!important;border-color:#34483b!important}
+html.theme-dark .project-name,html.theme-dark .project-row h3,html.theme-dark .project-detail-card h1,html.theme-dark .project-detail-card h2,html.theme-dark .about-panel strong{color:var(--text)}
+html.theme-dark .project-meta,html.theme-dark .featured-description,html.theme-dark .inner-intro,html.theme-dark .loading-state{color:var(--muted)}
+html.theme-dark .search-field,html.theme-dark .search-field input{background:#1b2920;color:var(--text)}
+html.theme-dark .search-field input::placeholder{color:#9aa99f}
+html.theme-dark .project-icon,html.theme-dark .type-label,html.theme-dark .featured-card{background:#24372a;color:#dce9df;border-color:#3b5542}
+html.theme-dark .bottom-nav-item{color:#a5b3aa}
+html.theme-dark .bottom-nav-item.is-active{color:#62c27e}
+html.theme-dark .ws-legal-footer{background:#17231b;border-color:#304136}
+html.theme-dark .ws-legal-footer a{color:#72cb8b}
+html.theme-dark input,html.theme-dark textarea,html.theme-dark select{background:#17231b;color:var(--text);border-color:#405448}
+html.theme-dark .help-hero{background:#1b3323;color:#e8f2eb;border:1px solid #35543d}
+html.theme-dark .help-dev{background:#1b3022;border-color:#35543d}
+html.theme-dark .help-dev h2,html.theme-dark .help-section>h2{color:var(--text)}
+html.theme-dark .help-dev p,html.theme-dark .help-card small,html.theme-dark .faq-answer,html.theme-dark .about-panel{color:#b6c5ba}
+html.theme-dark .help-card .ico{background:#294431;color:#8bd69e}
+html.theme-dark .theme-toggle{background:#24372a;color:#dce9df;border-color:#49604e}
+/* Présentation sobre du centre d'aide */
+.help-hero{background:#eaf2ec!important;color:#17211b!important;border:1px solid #d7e3da;border-radius:12px!important;box-shadow:none!important}
+.help-hero p{color:#53645a!important}
+.help-dev,.help-card,.faq-item,.settings-row,.about-panel{border-radius:10px!important;box-shadow:none!important}
+.help-dev{background:#f0f5f1!important}
+.help-card{min-height:76px}
+.help-card .ico{border-radius:8px!important}
+.help-action,.help-dev a{border-radius:8px!important}
+html.theme-dark .help-hero{background:#1b2920!important;color:var(--text)!important;border-color:#34483b!important}
+html.theme-dark .help-hero p{color:#b6c5ba!important}
+html.theme-dark .help-dev{background:#1b3022!important}
