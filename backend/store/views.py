@@ -53,6 +53,24 @@ def issue_token(user, kind, request=None):
 API_TOKEN_TTL = timedelta(days=30)
 ADMIN_API_TOKEN_TTL = timedelta(hours=12)
 
+def _auth_cookie_name(kind):
+    return "webstore_admin_auth" if kind == "admin" else "webstore_dev_auth"
+
+def auth_success(request, user, kind, payload):
+    """Émet un jeton HttpOnly pour les navigateurs récents, avec compatibilité Bearer."""
+    raw = issue_token(user, kind, request)
+    data = dict(payload or {})
+    if request.headers.get("X-Auth-Transport", "").lower() != "cookie":
+        data["token"] = raw
+        return ok(data)
+    response = ok(data)
+    response.set_cookie(
+        _auth_cookie_name(kind), raw,
+        max_age=int((ADMIN_API_TOKEN_TTL if kind == "admin" else API_TOKEN_TTL).total_seconds()),
+        httponly=True, secure=not settings.DEBUG, samesite="Lax", path="/api/",
+    )
+    return response
+
 
 def _client_ip(request):
     """IP du visiteur derrière Render/Cloudflare, sans faire confiance à X-Forwarded-For.
@@ -118,19 +136,20 @@ def _visitor_rate_identity(request):
 
 
 def auth_user(request, kind=None):
-    value=request.headers.get("Authorization","")
-    if not value.startswith("Bearer "): return None
-    raw=value[7:].strip()
-    if not raw: return None
-    token=AuthToken.objects.select_related("user").filter(key_hash=hash_token(raw)).first()
-    if not token: return None
-    if kind and token.kind != kind: return None
-    if not token.user.is_active: return None
+    value = request.headers.get("Authorization", "")
+    raw = value[7:].strip() if value.startswith("Bearer ") else ""
+    cookie_kind = kind or ("admin" if request.COOKIES.get(_auth_cookie_name("admin")) else "dev")
+    if not raw:
+        raw = request.COOKIES.get(_auth_cookie_name(cookie_kind), "")
+    if not raw:
+        return None
+    token = AuthToken.objects.select_related("user").filter(key_hash=hash_token(raw)).first()
+    if not token or (kind and token.kind != kind) or not token.user.is_active:
+        return None
     token_ttl = ADMIN_API_TOKEN_TTL if token.kind == "admin" else API_TOKEN_TTL
     if token.created_at <= timezone.now() - token_ttl:
         token.delete()
         return None
-    # Évite une écriture SQL à chaque appel API : une mise à jour toutes les 5 minutes suffit.
     now = timezone.now()
     if token.last_used_at is None or token.last_used_at <= now - timedelta(minutes=5):
         token.last_used_at = now
@@ -1048,9 +1067,8 @@ def dev_verify_email(request):
 
     if not user.is_active or profile_status != "ACTIF":
         return err("Votre compte n'est pas actif.", 403)
-    return ok({
+    return auth_success(request, user, "dev", {
         "message": "E-mail vérifié.",
-        "token": issue_token(user, "dev"),
         "user": {"id": user.id, "username": user.developer_profile.public_username or user.username, "email": user.email,
                  "full_name": user.get_full_name()},
     })
@@ -1201,14 +1219,16 @@ def dev_logout(request):
         return err("Méthode non autorisée.", 405)
     authorization = request.headers.get("Authorization", "")
     raw_token = authorization[7:].strip() if authorization.startswith("Bearer ") else ""
-    if not raw_token:
-        return err("Authentification requise.", 401)
-    AuthToken.objects.filter(
-        key_hash=hash_token(raw_token),
-        user=request.api_user,
-        kind="dev",
-    ).delete()
-    return HttpResponse(status=204)
+    raw_token = raw_token or request.COOKIES.get(_auth_cookie_name("dev"), "")
+    if raw_token:
+        AuthToken.objects.filter(
+            key_hash=hash_token(raw_token),
+            user=request.api_user,
+            kind="dev",
+        ).delete()
+    response = HttpResponse(status=204)
+    response.delete_cookie(_auth_cookie_name("dev"), path="/api/", samesite="Lax")
+    return response
 
 
 @csrf_exempt
@@ -1234,8 +1254,7 @@ def dev_login(request):
                    "appeal_status": profile.appeal_status, "appeal_message": profile.appeal_message})
     if not user.is_active:
         return err("Compte non actif.", 401)
-    return ok({
-        "token": issue_token(user, "dev"),
+    return auth_success(request, user, "dev", {
         "user": {
             "id": user.id,
             "username": user.developer_profile.public_username or user.username,
@@ -1803,14 +1822,16 @@ def admin_logout(request):
         return err("Méthode non autorisée.", 405)
     authorization = request.headers.get("Authorization", "")
     raw_token = authorization[7:].strip() if authorization.startswith("Bearer ") else ""
-    if not raw_token:
-        return err("Authentification requise.", 401)
-    AuthToken.objects.filter(
-        key_hash=hash_token(raw_token),
-        user=request.api_user,
-        kind="admin",
-    ).delete()
-    return HttpResponse(status=204)
+    raw_token = raw_token or request.COOKIES.get(_auth_cookie_name("admin"), "")
+    if raw_token:
+        AuthToken.objects.filter(
+            key_hash=hash_token(raw_token),
+            user=request.api_user,
+            kind="admin",
+        ).delete()
+    response = HttpResponse(status=204)
+    response.delete_cookie(_auth_cookie_name("admin"), path="/api/", samesite="Lax")
+    return response
 
 
 # --- Authentification forte de l'administration (WebAuthn / Passkeys) ---
@@ -2074,7 +2095,7 @@ def admin_passkey_login_verify(request):
             passkey.save(update_fields=["sign_count", "last_used_at"])
             user = row.user
             row.delete()
-            return ok({"token": issue_token(user, "admin", request), "user": {"id": user.id, "email": user.email,
+            return auth_success(request, user, "admin", {"user": {"id": user.id, "email": user.email,
                        "full_name": user.get_full_name(), "role": _admin_role_name(user)}})
         except Exception:
             row.attempts += 1
@@ -2144,7 +2165,7 @@ def admin_passkey_fallback_verify(request):
             return err("Code incorrect ou expiré.", 401)
         user = row.user
         row.delete()
-        return ok({"token": issue_token(user, "admin", request), "user": {"id": user.id, "email": user.email,
+        return auth_success(request, user, "admin", {"user": {"id": user.id, "email": user.email,
                    "full_name": user.get_full_name(), "role": _admin_role_name(user)}})
 
 

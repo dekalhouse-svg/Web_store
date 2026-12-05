@@ -2,7 +2,7 @@ from django.conf import settings
 
 
 class CORSMiddleware:
-    ALLOWED_HEADERS = "Content-Type, Authorization, X-Comment-Token, X-Visitor-ID, X-Visitor-Token"
+    ALLOWED_HEADERS = "Content-Type, Authorization, X-Comment-Token, X-Visitor-ID, X-Visitor-Token, X-Requested-With, X-Auth-Transport"
     ALLOWED_METHODS = "GET, POST, PUT, PATCH, DELETE, OPTIONS"
 
     def __init__(self, get_response):
@@ -12,12 +12,21 @@ class CORSMiddleware:
         from django.http import HttpResponse
         origin = request.headers.get("Origin", "").rstrip("/")
         allowed = getattr(settings, "CORS_ALLOWED_ORIGINS", set())
+        cookie_authenticated = bool(
+            request.COOKIES.get("webstore_admin_auth") or request.COOKIES.get("webstore_dev_auth")
+        )
+        if cookie_authenticated and request.method not in {"GET", "HEAD", "OPTIONS"}:
+            # Les cookies HttpOnly ne sont acceptés pour une mutation que depuis
+            # une origine explicitement autorisée et avec l'en-tête non-simple.
+            if origin not in allowed or request.headers.get("X-Requested-With") != "XMLHttpRequest":
+                return HttpResponse(status=403)
         if request.method == "OPTIONS":
             response = HttpResponse(status=204)
         else:
             response = self.get_response(request)
         if origin and origin in allowed:
             response["Access-Control-Allow-Origin"] = origin
+            response["Access-Control-Allow-Credentials"] = "true"
             response["Vary"] = "Origin"
             response["Access-Control-Allow-Headers"] = self.ALLOWED_HEADERS
             response["Access-Control-Allow-Methods"] = self.ALLOWED_METHODS
