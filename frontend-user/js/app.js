@@ -84,3 +84,9 @@ window.addEventListener('webstore:consent-accepted', async () => {
   try { await WebStoreAPI.trackVisitor(); } catch (_) {}
   await Promise.allSettled([loadRecommendations(), loadSponsoredCampaign()]);
 });
+
+window.addEventListener('webstore:public-data-updated', event => {
+ const detail=event.detail||{};
+ if(detail.key==='categories' && Array.isArray(detail.value)){categories=detail.value;renderCategories();}
+ if(String(detail.key||'').startsWith('projects:') && Array.isArray(detail.value)){allProjects=detail.value;renderProjects();}
+});

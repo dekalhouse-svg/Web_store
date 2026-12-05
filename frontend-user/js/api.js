@@ -17,6 +17,31 @@
     if (!response.ok) throw new Error(data?.detail || `Erreur API (${response.status})`);
     return data;
   }
+  const PUBLIC_CACHE_PREFIX = 'webstore_public_cache_v2:';
+  const PUBLIC_CACHE_TTL = 6 * 60 * 60 * 1000;
+  const refreshJobs = new Map();
+  function readPublicCache(key) {
+    try { const item = JSON.parse(localStorage.getItem(PUBLIC_CACHE_PREFIX + key) || 'null'); return item && item.value !== undefined ? item : null; }
+    catch (_) { return null; }
+  }
+  function writePublicCache(key, value) {
+    try { localStorage.setItem(PUBLIC_CACHE_PREFIX + key, JSON.stringify({ value, savedAt: Date.now() })); } catch (_) {}
+  }
+  async function cachedPublicGet(key, fetcher) {
+    const cached = readPublicCache(key);
+    if (cached) {
+      if (!refreshJobs.has(key)) {
+        const job = Promise.resolve().then(fetcher).then(value => {
+          writePublicCache(key, value);
+          window.dispatchEvent(new CustomEvent('webstore:public-data-updated', { detail: { key, value } }));
+          return value;
+        }).catch(() => cached.value).finally(() => refreshJobs.delete(key));
+        refreshJobs.set(key, job);
+      }
+      return cached.value;
+    }
+    const value = await fetcher(); writePublicCache(key, value); return value;
+  }
   const CONSENT_KEY = 'webstore_terms_acceptance';
   const CONSENT_VERSION = '2026-11-13-v2';
   function consentAccepted() {
@@ -65,7 +90,7 @@
       try { await trackVisitor(); return await request("/visitors/activity/", { method: "POST", headers: visitorHeaders(), body: JSON.stringify(payload) }); }
       catch (_) { return null; }
     },
-    getCategories: () => request('/categories/'),
+    getCategories: () => cachedPublicGet('categories', () => request('/categories/')), 
     getRecommendations: async () => {
       if (!consentAccepted()) return [];
       try { await trackVisitor(); return await request("/recommendations/", { headers: visitorHeaders() }); } catch (_) { return []; }
@@ -78,7 +103,9 @@
       if (!consentAccepted()) return null;
       try { await trackVisitor(); return await request(`/sponsored-campaign/${encodeURIComponent(id)}/event/`, { method: "POST", headers: visitorHeaders(), body: JSON.stringify({ type }) }); } catch (_) { return null; }
     },
-    getProjects: async (params = {}) => {
+    getProjects: (params = {}) => {
+      const cacheKey = 'projects:' + new URLSearchParams(params).toString();
+      return cachedPublicGet(cacheKey, async () => {
       const base = new URLSearchParams(params);
       const pageSize = 100;
       const fetchPage = async page => {
@@ -101,6 +128,7 @@
         }
       }
       return all;
+      });
     },
     getFavoriteStatuses: async slugs => {
       if (consentAccepted()) await trackVisitor().catch(() => null);

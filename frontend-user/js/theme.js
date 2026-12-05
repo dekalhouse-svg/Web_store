@@ -1,0 +1,1 @@
+(()=>{try{const saved=localStorage.getItem('webstore_theme');if(saved==='dark')document.documentElement.classList.add('theme-dark');else if(saved==='light')document.documentElement.classList.remove('theme-dark')}catch(_){}})();
