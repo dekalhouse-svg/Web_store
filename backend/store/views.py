@@ -20,13 +20,35 @@ from django.db.models import Count, Q, Sum
 from django.db.models.functions import TruncDate
 from django.utils import timezone
 from django.utils.text import slugify
-from .models import DeveloperProfile, Category, Project, Comment, Report, Event, AuthToken, Message, ModerationLog, Visitor, EmailCode, PendingDeveloperRegistration, Favorite, CommentReport, VisitorActivity, CategoryRelation, SponsoredCampaign, SponsoredCampaignEvent, LoginAttemptByIP, RateLimitBucket, LoginLockout, EmailSendQuota, AdminPasskey, AdminAuthChallenge, Notification, PushSubscription, AdminRole
+from .models import DeveloperProfile, Category, Project, Comment, Report, Event, AuthToken, Message, ModerationLog, Visitor, EmailCode, PendingDeveloperRegistration, Favorite, CommentReport, VisitorActivity, CategoryRelation, SponsoredCampaign, SponsoredCampaignEvent, LoginAttemptByIP, RateLimitBucket, LoginLockout, EmailSendQuota, AdminPasskey, AdminAuthChallenge, Notification, PushSubscription, AdminRole, AdminAuditLog
 from .telegram_security import notify_admin_login
 
 def json_body(request):
-    import json
-    try: return json.loads(request.body or b"{}")
-    except Exception: return {}
+    """Parse un JSON objet uniquement; les tableaux/scalaires et corps invalides sont rejetés."""
+    try:
+        raw = request.body or b"{}"
+        if len(raw) > getattr(settings, "DATA_UPLOAD_MAX_MEMORY_SIZE", 10 * 1024 * 1024):
+            return {}
+        data = json.loads(raw)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def has_tracking_consent(request):
+    """Le navigateur n'envoie ce marqueur qu'après acceptation explicite des conditions."""
+    return request.headers.get("X-Privacy-Consent", "").strip().lower() == "accepted"
+
+
+def bounded_page(request, default_size=1000, max_size=1000):
+    """Pagination facultative, compatible avec les anciens clients qui attendent un tableau."""
+    try:
+        page = max(1, int(request.GET.get("page", "1")))
+        size = min(max_size, max(1, int(request.GET.get("page_size", str(default_size)))))
+    except (TypeError, ValueError):
+        return None, None
+    return (page - 1) * size, size
+
 
 def ok(data=None, status=200):
     return JsonResponse(data if data is not None else {}, status=status, safe=not isinstance(data, list))
@@ -122,17 +144,19 @@ def _rate_limited(request, scope, limit, window_seconds, identity=""):
 
 
 def _visitor_from_request(request):
-    """Retourne un visiteur uniquement si le secret anonyme est valide."""
-    raw = request.headers.get("X-Visitor-Token", "").strip()
+    """Retourne un visiteur uniquement si son secret anonyme est valide."""
+    raw = (request.COOKIES.get("ws_visitor", "") or request.headers.get("X-Visitor-Token", "")).strip()
     if not raw or len(raw) > 128 or not re.fullmatch(r"[A-Za-z0-9_-]{40,128}", raw):
         return None
     return Visitor.objects.filter(token_hash=hash_token(raw)).first()
 
 
+
 def _visitor_rate_identity(request):
-    """Sépare les compteurs des visiteurs tout en conservant la limite par IP."""
-    raw = request.headers.get("X-Visitor-Token", "").strip()
+    """Sépare les compteurs des visiteurs avec le cookie HttpOnly ou le jeton historique."""
+    raw = (request.COOKIES.get("ws_visitor", "") or request.headers.get("X-Visitor-Token", "")).strip()
     return hash_token(raw) if raw and len(raw) <= 128 else "anonymous"
+
 
 
 def auth_user(request, kind=None):
@@ -156,14 +180,39 @@ def auth_user(request, kind=None):
         token.save(update_fields=["last_used_at"])
     return token.user
 
+def _record_admin_audit(request, fn, kwargs, response):
+    if request.method not in {"POST", "PUT", "PATCH", "DELETE"} or getattr(response, "status_code", 500) >= 400:
+        return
+    target_id = ""
+    for key in ("user_id", "project_id", "campaign_id", "comment_id", "message_id", "passkey_id"):
+        if key in kwargs:
+            target_id = str(kwargs[key])[:80]
+            break
+    try:
+        AdminAuditLog.objects.create(
+            admin=getattr(request, "api_user", None),
+            action=getattr(fn, "__name__", "admin_action")[:100],
+            target_type=getattr(fn, "__name__", "admin_action")[:80],
+            target_id=target_id,
+            ip_hash=hmac.new(settings.SECRET_KEY.encode("utf-8"), _client_ip(request).encode("utf-8"), hashlib.sha256).hexdigest(),
+            details={"method": request.method, "path": request.path[:250]},
+        )
+    except Exception:
+        # Le journal ne doit pas transformer une action métier réussie en erreur 500.
+        return
+
+
 def require(kind):
     def deco(fn):
         @wraps(fn)
         def wrapped(request,*args,**kwargs):
             user=auth_user(request,kind)
             if not user: return err("Authentification requise.",401)
-            request.api_user=user
-            return fn(request,*args,**kwargs)
+            request.api_user = user
+            response = fn(request, *args, **kwargs)
+            if kind == "admin":
+                _record_admin_audit(request, fn, kwargs, response)
+            return response
         return wrapped
     return deco
 
@@ -181,7 +230,9 @@ def founder_only(fn):
         request.api_user = user
         if not AdminRole.objects.filter(user=user, role=AdminRole.FOUNDER).exists():
             return err("Cette opération est réservée au fondateur.", 403)
-        return fn(request, *args, **kwargs)
+        response = fn(request, *args, **kwargs)
+        _record_admin_audit(request, fn, kwargs, response)
+        return response
     return wrapped
 
 def _admin_role_name(user):
@@ -345,25 +396,74 @@ def project_detail_public(p):
 
 @csrf_exempt
 def visitor_track(request):
-    if request.method != "POST": return err("Méthode non autorisée.",405)
+    if request.method != "POST":
+        return err("Méthode non autorisée.", 405)
+    if not has_tracking_consent(request):
+        return err("L'identification du visiteur nécessite votre acceptation préalable.", 403)
     if _rate_limited(request, "visitor_track", 300, 600):
         return err("Trop de demandes d'identification. Réessayez plus tard.", 429)
 
-    raw_token = request.headers.get("X-Visitor-Token", "").strip()
+    # Migration transparente : accepte une fois l'ancien jeton d'en-tête,
+    # puis le remplace par un cookie HttpOnly inaccessible au JavaScript.
+    raw_token = (request.COOKIES.get("ws_visitor", "") or request.headers.get("X-Visitor-Token", "")).strip()
     visitor = None
     if raw_token and len(raw_token) <= 128 and re.fullmatch(r"[A-Za-z0-9_-]{40,128}", raw_token):
         visitor = Visitor.objects.filter(token_hash=hash_token(raw_token)).first()
 
+    new_token = None
     if visitor:
         visitor.save(update_fields=["last_seen"])
-        return ok({"visitor_id": visitor.visitor_id, "new_visitor": False})
+    else:
+        new_token = secrets.token_urlsafe(32)
+        visitor_id = secrets.token_urlsafe(24)
+        visitor = Visitor.objects.create(visitor_id=visitor_id, token_hash=hash_token(new_token))
 
-    # L'ancien X-Visitor-ID n'est volontairement jamais utilisé pour récupérer
-    # un visiteur existant : il n'était pas un secret et pouvait être usurpé.
-    raw_token = secrets.token_urlsafe(32)
-    visitor_id = secrets.token_urlsafe(24)
-    visitor = Visitor.objects.create(visitor_id=visitor_id, token_hash=hash_token(raw_token))
-    return ok({"visitor_id": visitor.visitor_id, "visitor_token": raw_token, "new_visitor": True}, 201)
+    response = ok({"visitor_id": visitor.visitor_id, "new_visitor": bool(new_token)}, 201 if new_token else 200)
+    response.set_cookie(
+        "ws_visitor", new_token or raw_token,
+        max_age=60 * 60 * 24 * 730,
+        httponly=True,
+        secure=not settings.DEBUG,
+        samesite=getattr(settings, "WS_VISITOR_COOKIE_SAMESITE", "Lax"),
+        path="/",
+    )
+    response["Cache-Control"] = "no-store, private"
+    return response
+
+
+
+@csrf_exempt
+def visitor_migrate_comment_tokens(request):
+    """Migre les anciens jetons de commentaires vers la propriété liée au cookie HttpOnly."""
+    if request.method != "POST":
+        return err("Méthode non autorisée.", 405)
+    if not has_tracking_consent(request):
+        return err("La migration nécessite votre acceptation préalable.", 403)
+    visitor = _visitor_from_request(request)
+    if not visitor:
+        return err("Identité visiteur invalide.", 401)
+    if _rate_limited(request, "visitor_comment_token_migration", 5, 3600, identity=str(visitor.pk)):
+        return err("Trop de demandes de migration.", 429)
+    body = json_body(request)
+    tokens = body.get("tokens", {})
+    if not isinstance(tokens, dict) or len(tokens) > 100:
+        return err("Liste de jetons invalide.", 400)
+    migrated = 0
+    for raw_id, token in tokens.items():
+        if not str(raw_id).isdigit() or not isinstance(token, str) or not re.fullmatch(r"[A-Za-z0-9_-]{40,128}", token):
+            continue
+        comment = Comment.objects.filter(
+            pk=int(raw_id), project__status__in=["EN_ATTENTE", "PUBLIE"]
+        ).first()
+        if not comment or not comment.manage_token_hash:
+            continue
+        if not secrets.compare_digest(comment.manage_token_hash, hash_token(token)):
+            continue
+        comment.visitor = visitor
+        comment.manage_token_hash = ""
+        comment.save(update_fields=["visitor", "manage_token_hash"])
+        migrated += 1
+    return ok({"migrated": migrated})
 
 @csrf_exempt
 def visitor_activity(request):
@@ -570,6 +670,7 @@ def project_comments(request, slug):
             limit = 100
         limit = max(1, min(limit, 100))
         comments = project.comments.filter(is_hidden=False)
+        current_visitor = _visitor_from_request(request)
         before = request.GET.get("before", "").strip()
         if before.isdigit():
             comments = comments.filter(id__lt=int(before))
@@ -579,6 +680,7 @@ def project_comments(request, slug):
             "author_name": comment.author_name,
             "content": comment.content,
             "created_at": comment.created_at.isoformat(),
+            "is_mine": bool(current_visitor and comment.visitor_id == current_visitor.id),
         } for comment in comments])
 
     if request.method == "POST":
@@ -601,15 +703,14 @@ def project_comments(request, slug):
         if Comment.objects.filter(project=project, visitor=visitor).count() >= 3:
             return err("Vous avez atteint la limite de 3 commentaires pour ce projet.", 429)
 
-        manage_token = secrets.token_urlsafe(32)
         comment = Comment.objects.create(
             project=project, visitor=visitor, author_name=name, content=content,
-            manage_token_hash=hash_token(manage_token),
+            manage_token_hash="",
         )
         return ok({
             "id": comment.id, "author_name": comment.author_name,
             "content": comment.content, "created_at": comment.created_at.isoformat(),
-            "manage_token": manage_token,
+            "is_mine": True,
         }, 201)
 
     return err("Méthode non autorisée.", 405)
@@ -658,10 +759,14 @@ def project_comment_detail(request, slug, comment_id):
     if not comment:
         return err("Commentaire introuvable.", 404)
 
+    visitor = _visitor_from_request(request)
+    is_owner = bool(visitor and comment.visitor_id == visitor.id)
     supplied_token = request.headers.get("X-Comment-Token", "").strip()
-    if not supplied_token or not comment.manage_token_hash:
-        return err("Vous n'êtes pas autorisé à gérer ce commentaire.", 403)
-    if not secrets.compare_digest(comment.manage_token_hash, hash_token(supplied_token)):
+    legacy_token_valid = bool(
+        supplied_token and comment.manage_token_hash
+        and secrets.compare_digest(comment.manage_token_hash, hash_token(supplied_token))
+    )
+    if not (is_owner or legacy_token_valid):
         return err("Vous n'êtes pas autorisé à gérer ce commentaire.", 403)
 
     if request.method == "DELETE":
@@ -711,6 +816,7 @@ def project_reports(request,slug):
 @csrf_exempt
 def project_event(request,slug):
     if request.method!="POST": return err("Méthode non autorisée.",405)
+    if not has_tracking_consent(request): return err("L'enregistrement des statistiques nécessite votre acceptation.", 403)
     p=Project.objects.filter(slug=slug, status__in=["EN_ATTENTE", "PUBLIE"]).first()
     if not p: return err("Projet introuvable.",404)
     typ=json_body(request).get("type")
@@ -1010,7 +1116,9 @@ def dev_verify_email(request):
     b = json_body(request)
     if not isinstance(b, dict):
         return err("Données de vérification invalides.", 400)
-    email = str(b.get("email", "")).strip().lower()
+    email = str(b.get("email", "")).strip().lower()[:254]
+    if email and _rate_limited(request, "password_reset_confirm_email", 10, 3600, identity=email):
+        return err("Trop de tentatives. Réessayez plus tard.", 429)
     code = str(b.get("code", "")).strip()
     if not re.fullmatch(r"\d{6}", code):
         return err("Code invalide.", 400)
@@ -1122,6 +1230,7 @@ def dev_resend_code(request):
 
 
 LOGIN_MAX_FAILED_ATTEMPTS = 3
+LOGIN_IP_MAX_FAILED_ATTEMPTS = 10
 LOGIN_BLOCK_SECONDS = 45
 
 
@@ -1150,7 +1259,8 @@ def _record_login_failure(scope, key_material, now):
         row.failed_attempts = 0
         row.blocked_until = None
     row.failed_attempts += 1
-    if row.failed_attempts >= LOGIN_MAX_FAILED_ATTEMPTS:
+    threshold = LOGIN_MAX_FAILED_ATTEMPTS if scope == "email" else LOGIN_IP_MAX_FAILED_ATTEMPTS
+    if row.failed_attempts >= threshold:
         row.blocked_until = now + timedelta(seconds=LOGIN_BLOCK_SECONDS)
     row.save(update_fields=["failed_attempts", "blocked_until", "updated_at"])
     if secrets.randbelow(500) == 0:
@@ -1164,7 +1274,7 @@ def _authenticate_limited(email, kind, password, request=None, allow_inactive=Fa
     if not email or not isinstance(password, str):
         return None, False
     ip = _client_ip(request) if request is not None else "unknown"
-    email_key, ip_key = f"{kind}:{email}", ip
+    email_key, ip_key = f"{kind}:{email}", f"{kind}:{ip}"
     with transaction.atomic():
         now = timezone.now()
         if _login_lockout_blocked("email", email_key, now) or _login_lockout_blocked("ip", ip_key, now):
@@ -1312,12 +1422,12 @@ def dev_password_reset(request):
     email = str(body.get("email", "")).strip().lower()[:254]
     if not email:
         return _generic_reset_response()
-    # Trois e-mails maximum par adresse sur toute période de 24 h,
-    # indépendamment de l'adresse IP utilisée.
-    if not _consume_email_quota(f"password_reset:{email}", 3):
-        return _generic_reset_response()
     user = User.objects.filter(email__iexact=email).first()
-    if user and hasattr(user, "developer_profile"):
+    if user and hasattr(user, "developer_profile") and user.developer_profile.email_verified:
+        # Le quota n'est consommé que pour une adresse de compte valide :
+        # un tiers ne peut plus épuiser le quota d'un développeur en devinant son e-mail.
+        if not _consume_email_quota(f"password_reset:{email}", 3):
+            return _generic_reset_response()
         sent, result = _issue_email_code(user, "password_reset")
         if sent and settings.DEBUG:
             return ok({
@@ -1436,21 +1546,62 @@ def dev_project_payload(p):
 
 @require("dev")
 def dev_projects(request):
-    u=request.api_user
-    if request.method=="GET":
+    u = request.api_user
+    if request.method == "GET":
         projects = (Project.objects.filter(developer=u).select_related("developer").defer("icon_data")
                     .annotate(favorites_count=Count("favorites", distinct=True)).order_by("-created_at"))
-        # Les icônes Base64 restent dans les fiches détaillées, pas dans la liste.
+        start, size = bounded_page(request)
+        if start is None:
+            return err("Paramètres de pagination invalides.", 400)
+        projects = projects[start:start + size]
         return ok([project_public(p, include_icon_data=False) for p in projects])
-    if request.method=="POST":
-        b=json_body(request)
-        return create_dev_project(u,b)
-    return err("Méthode non autorisée.",405)
+    if request.method == "POST":
+        b = json_body(request)
+        return create_dev_project(u, b)
+    return err("Méthode non autorisée.", 405)
+
 
 def unique_slug(name):
     base=slugify(name)[:150] or "projet"; s=base; i=2
     while Project.objects.filter(slug=s).exists(): s=f"{base}-{i}"; i+=1
     return s
+
+def validate_raster_image(raw, expected_mime, max_pixels=20_000_000, max_frames=100):
+    """Décode réellement les images pour refuser les fichiers malformés et bombes de décompression."""
+    try:
+        from io import BytesIO
+        from PIL import Image
+        import warnings
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+            with Image.open(BytesIO(raw)) as image:
+                fmt = (image.format or "").upper()
+                expected = {"image/png": "PNG", "image/jpeg": "JPEG", "image/webp": "WEBP", "image/gif": "GIF"}
+                if fmt != expected.get(expected_mime):
+                    raise ValueError("Le format réel de l'image ne correspond pas au type déclaré.")
+                width, height = image.size
+                if width <= 0 or height <= 0 or width * height > max_pixels:
+                    raise ValueError("Les dimensions de l'image dépassent la limite autorisée.")
+                frames = int(getattr(image, "n_frames", 1))
+                if frames > max_frames:
+                    raise ValueError("L'image animée contient trop d'images.")
+                image.verify()
+            # Vérifie aussi les frames secondaires des GIF/WebP animés.
+            total_pixels = 0
+            with Image.open(BytesIO(raw)) as decoded:
+                for frame_index in range(int(getattr(decoded, "n_frames", 1))):
+                    decoded.seek(frame_index)
+                    width, height = decoded.size
+                    total_pixels += width * height
+                    if total_pixels > 40_000_000:
+                        raise ValueError("L'image animée dépasse le volume total de pixels autorisé.")
+                    decoded.load()
+    except ValueError:
+        raise
+    except Exception:
+        raise ValueError("Le fichier image est illisible ou malformé.")
+    return True
+
 
 def validate_icon_data(value, max_size=500 * 1024):
     if not value:
@@ -1471,7 +1622,7 @@ def validate_icon_data(value, max_size=500 * 1024):
     if len(raw) > max_size:
         limit_mb = max_size / (1024 * 1024)
         limit_label = f"{int(limit_mb)} Mo" if limit_mb.is_integer() else f"{max_size // 1024} Ko"
-        raise ValueError("L’icône dépasse la limite serveur de 5 Mo. Pour de meilleures performances, privilégiez une icône de 2 Mo maximum.")
+        raise ValueError(f"L’icône dépasse la limite serveur de {limit_label}. Réduisez sa taille et réessayez.")
     signatures = {
     "image/png": raw.startswith(b"\x89PNG\r\n\x1a\n"),
     "image/jpeg": raw.startswith(b"\xff\xd8\xff"),
@@ -1480,57 +1631,91 @@ def validate_icon_data(value, max_size=500 * 1024):
 }
     if not signatures[mime]:
         raise ValueError("Le contenu de l'icône ne correspond pas à son format.")
+    validate_raster_image(raw, mime)
     return value
 
-def create_dev_project(u,b):
-    name=str(b.get("name","")).strip(); url=str(b.get("url","")).strip()
-    if not name or not url: return err("Nom et URL requis.")
-    if not valid_project_url(url): return err("L'URL doit commencer par http:// ou https://.")
-    project_type = b.get("type", "WEB")
-    if not isinstance(project_type, str) or project_type not in {"WEB", "PWA"}: return err("Type de projet invalide.")
+def validate_project_payload_fields(name, description, url, category, tags):
+    if not isinstance(name, str) or not name.strip() or len(name.strip()) > 160:
+        raise ValueError("Le nom du projet doit contenir entre 1 et 160 caractères.")
+    if not isinstance(description, str) or len(description) > 12000:
+        raise ValueError("La description ne doit pas dépasser 12 000 caractères.")
+    if not isinstance(url, str) or len(url.strip()) > 500 or not valid_project_url(url):
+        raise ValueError("L'URL doit être une adresse HTTP(S) valide de 500 caractères maximum.")
+    if not isinstance(category, str) or len(category.strip()) > 100:
+        raise ValueError("La catégorie ne doit pas dépasser 100 caractères.")
+    if not isinstance(tags, list) or len(tags) > 30 or any(not isinstance(tag, str) or len(tag.strip()) > 50 for tag in tags):
+        raise ValueError("Les tags doivent être une liste de 30 textes maximum de 50 caractères chacun.")
+    return name.strip(), description.strip(), url.strip(), category.strip(), list(dict.fromkeys(tag.strip() for tag in tags if tag.strip()))
+
+
+def create_dev_project(u, b):
     try:
-        icon_data=validate_icon_data(b.get("icon_data",""), max_size=5 * 1024 * 1024)
+        name, description, url, category, tags = validate_project_payload_fields(
+            b.get("name", ""), b.get("description", ""), b.get("url", ""),
+            b.get("category", ""), b.get("tags", []),
+        )
     except ValueError as exc:
         return err(str(exc))
-    pwa_verified=verify_pwa_url(url) if project_type == "PWA" else False
-    p=Project.objects.create(developer=u,name=name,slug=unique_slug(name),description=str(b.get("description","")).strip(),
-        url=url,type=project_type,category=str(b.get("category","")).strip(),tags=b.get("tags",[]),
-        icon_data=icon_data,pwa_verified=pwa_verified,status="EN_ATTENTE")
-    return ok(dev_project_payload(p),201)
+    project_type = b.get("type", "WEB")
+    if not isinstance(project_type, str) or project_type not in {"WEB", "PWA"}:
+        return err("Type de projet invalide.")
+    try:
+        icon_data = validate_icon_data(b.get("icon_data", ""), max_size=5 * 1024 * 1024)
+    except ValueError as exc:
+        return err(str(exc))
+    pwa_verified = verify_pwa_url(url) if project_type == "PWA" else False
+    p = Project.objects.create(
+        developer=u, name=name, slug=unique_slug(name), description=description,
+        url=url, type=project_type, category=category, tags=tags,
+        icon_data=icon_data, pwa_verified=pwa_verified, status="EN_ATTENTE",
+    )
+    return ok(dev_project_payload(p), 201)
+
 
 @require("dev")
-def dev_project_detail(request,project_id):
-    p=Project.objects.filter(id=project_id,developer=request.api_user).first()
-    if not p: return err("Projet introuvable.",404)
-    if request.method=="GET": return ok(dev_project_payload(p))
-    if request.method=="PUT":
-        b=json_body(request)
+def dev_project_detail(request, project_id):
+    p = Project.objects.filter(id=project_id, developer=request.api_user).first()
+    if not p:
+        return err("Projet introuvable.", 404)
+    if request.method == "GET":
+        return ok(dev_project_payload(p))
+    if request.method == "PUT":
+        b = json_body(request)
         old_url, old_type = p.url, p.type
-        for k in ["name","description","url","category","type","tags"]:
-            if k in b: setattr(p,k,b[k])
-        if "name" in b: p.name=str(b["name"]).strip()
-        if "type" in b and (not isinstance(b["type"], str) or b["type"] not in {"WEB", "PWA"}):
+        name = b.get("name", p.name)
+        description = b.get("description", p.description)
+        url = b.get("url", p.url)
+        category = b.get("category", p.category)
+        tags = b.get("tags", p.tags)
+        try:
+            name, description, url, category, tags = validate_project_payload_fields(
+                name, description, url, category, tags
+            )
+        except ValueError as exc:
+            return err(str(exc))
+        project_type = b.get("type", p.type)
+        if not isinstance(project_type, str) or project_type not in {"WEB", "PWA"}:
             return err("Type de projet invalide.")
-        if "url" in b and not valid_project_url(str(b.get("url", "")).strip()):
-            return err("L'URL doit commencer par http:// ou https://.")
         if "icon_data" in b:
             try:
-                new_icon=validate_icon_data(b.get("icon_data",""), max_size=5 * 1024 * 1024)
+                new_icon = validate_icon_data(b.get("icon_data", ""), max_size=5 * 1024 * 1024)
             except ValueError as exc:
                 return err(str(exc))
             if new_icon:
-                p.icon_data=new_icon
-        # Une vérification réseau externe est inutile pour un site WEB.
-        # Pour une PWA, on ne la relance que si l'URL ou le type change réellement.
+                p.icon_data = new_icon
+        p.name, p.description, p.url = name, description, url
+        p.category, p.tags, p.type = category, tags, project_type
         if p.type != "PWA":
             p.pwa_verified = False
         elif p.type != old_type or p.url != old_url:
             p.pwa_verified = verify_pwa_url(p.url)
         p.save()
         return ok(dev_project_payload(p))
-    if request.method=="DELETE":
-        p.delete(); return ok(None,204)
-    return err("Méthode non autorisée.",405)
+    if request.method == "DELETE":
+        p.delete()
+        return ok(None, 204)
+    return err("Méthode non autorisée.", 405)
+
 
 def _stats_since(request):
     """Retourne la borne de début demandée, avec dates personnalisées inclusives."""
@@ -1634,16 +1819,17 @@ def admin_project_analytics(request):
             favorites_total=Count("favorites", filter=favorite_period, distinct=True),
         ))
 
+    projects_count = projects.count()
     rows = [{
         "id": p.id, "name": p.name, "slug": p.slug,
         "developer": p.developer.get_full_name() or p.developer.username,
         "type": p.type, "category": p.category,
         "views": p.views_total, "visits": p.visits_total,
         "install_clicks": p.installs_total, "favorites": p.favorites_total,
-    } for p in projects]
+    } for p in projects.order_by("-created_at")[:2000]]
     rows.sort(key=lambda x:(x["views"],x["visits"],x["favorites"]), reverse=True)
     return ok({
-        "period":period, "projects_count":len(rows),
+        "period":period, "projects_count":projects_count, "projects_truncated":projects_count > len(rows),
         "totals":{
             "views":sum(x["views"] for x in rows),
             "visits":sum(x["visits"] for x in rows),
@@ -1750,6 +1936,10 @@ def dev_all_project_comments(request):
     if request.method != "GET":
         return err("Méthode non autorisée.", 405)
     rows = Comment.objects.filter(project__developer=request.api_user, is_hidden=False).select_related("project").order_by("-created_at")
+    start, size = bounded_page(request)
+    if start is None:
+        return err("Paramètres de pagination invalides.", 400)
+    rows = rows[start:start + size]
     return ok([{
         "id": c.id, "project_id": c.project_id, "project_name": c.project.name,
         "author_name": c.author_name, "content": c.content,
@@ -1757,16 +1947,35 @@ def dev_all_project_comments(request):
     } for c in rows])
 
 
+
 @require("dev")
-def dev_project_comments(request,project_id):
-    p=Project.objects.filter(id=project_id,developer=request.api_user).first()
-    if not p: return err("Projet introuvable.",404)
-    return ok([{"id":c.id,"author_name":c.author_name,"content":c.content,"created_at":c.created_at.isoformat()} for c in p.comments.filter(is_hidden=False).order_by("-created_at")])
+def dev_project_comments(request, project_id):
+    if request.method != "GET":
+        return err("Méthode non autorisée.", 405)
+    p = Project.objects.filter(id=project_id, developer=request.api_user).first()
+    if not p:
+        return err("Projet introuvable.", 404)
+    start, size = bounded_page(request)
+    if start is None:
+        return err("Paramètres de pagination invalides.", 400)
+    rows = p.comments.filter(is_hidden=False).order_by("-created_at")[start:start + size]
+    return ok([{"id": c.id, "author_name": c.author_name, "content": c.content,
+                "created_at": c.created_at.isoformat()} for c in rows])
+
 
 @require("dev")
 def dev_messages(request):
-    if request.method!="GET": return err("Méthode non autorisée.",405)
-    return ok([{"id":m.id,"subject":m.subject,"content":m.content,"read":m.read,"created_at":m.created_at.isoformat(),"sender_name":m.sender.get_full_name() or m.sender.username,"sender_email":m.sender.email} for m in Message.objects.filter(recipient=request.api_user).select_related("sender").order_by("-created_at")])
+    if request.method != "GET":
+        return err("Méthode non autorisée.", 405)
+    start, size = bounded_page(request)
+    if start is None:
+        return err("Paramètres de pagination invalides.", 400)
+    rows = Message.objects.filter(recipient=request.api_user).select_related("sender").order_by("-created_at")[start:start + size]
+    return ok([{"id": m.id, "subject": m.subject, "content": m.content, "read": m.read,
+                "created_at": m.created_at.isoformat(),
+                "sender_name": m.sender.get_full_name() or m.sender.username,
+                "sender_email": m.sender.email} for m in rows])
+
 
 @require("dev")
 def dev_message_detail(request,message_id):
@@ -1939,6 +2148,26 @@ def admin_administrators(request):
 
 @csrf_exempt
 @admin_only
+
+@founder_only
+def admin_audit_logs(request):
+    if request.method != "GET":
+        return err("Méthode non autorisée.", 405)
+    start, size = bounded_page(request, default_size=200, max_size=500)
+    if start is None:
+        return err("Paramètres de pagination invalides.", 400)
+    rows = AdminAuditLog.objects.select_related("admin").order_by("-created_at")[start:start + size]
+    return ok([{
+        "id": row.id,
+        "admin": row.admin.get_username() if row.admin else "Compte supprimé",
+        "action": row.action,
+        "target_type": row.target_type,
+        "target_id": row.target_id,
+        "ip_hash": row.ip_hash,
+        "details": row.details,
+        "created_at": row.created_at.isoformat(),
+    } for row in rows])
+
 def admin_me(request):
     if request.method != "GET":
         return err("Méthode non autorisée.", 405)
@@ -2217,8 +2446,6 @@ def admin_comment_delete(request, comment_id):
     comment.delete()
     return HttpResponse(status=204)
 
-@admin_only
-
 @csrf_exempt
 @admin_only
 def admin_comment_restore(request, comment_id):
@@ -2380,10 +2607,18 @@ def public_recommendations(request):
 
 @admin_only
 def admin_developers(request):
-    qs=DeveloperProfile.objects.select_related("user").filter(email_verified=True, user__is_staff=False)
-    s=request.GET.get("search","").strip()
-    if s: qs=qs.filter(Q(user__username__icontains=s)|Q(user__email__icontains=s)|Q(user__first_name__icontains=s))
-    return ok([{"id":p.user.id,"display_name":p.user.get_full_name() or p.user.username,"username":p.public_username or p.user.username,"email":p.user.email,"created_at":p.user.date_joined.isoformat(),"status":p.status} for p in qs.order_by("-user__date_joined")])
+    qs = DeveloperProfile.objects.select_related("user").filter(email_verified=True, user__is_staff=False)
+    search = request.GET.get("search", "").strip()[:100]
+    if search:
+        qs = qs.filter(Q(user__username__icontains=search) | Q(user__email__icontains=search) | Q(user__first_name__icontains=search))
+    start, size = bounded_page(request)
+    if start is None:
+        return err("Paramètres de pagination invalides.", 400)
+    rows = qs.order_by("-user__date_joined")[start:start + size]
+    return ok([{"id": p.user.id, "display_name": p.user.get_full_name() or p.user.username,
+                "username": p.public_username or p.user.username, "email": p.user.email,
+                "created_at": p.user.date_joined.isoformat(), "status": p.status} for p in rows])
+
 
 @admin_only
 def admin_reports(request):
@@ -2403,27 +2638,37 @@ def admin_reports(request):
     if request.method != "GET":
         return err("Méthode non autorisée.", 405)
     items = []
-    for r in Report.objects.select_related("project", "project__developer").order_by("-created_at"):
+    for r in Report.objects.select_related("project", "project__developer").order_by("-created_at")[:2000]:
         items.append({"id": r.id, "kind": "project", "project_name": r.project.name,
                       "developer_name": r.project.developer.get_full_name() or r.project.developer.username,
                       "author_name": "", "reason": r.reason, "description": r.description,
                       "status": r.status, "created_at": r.created_at.isoformat()})
-    for r in CommentReport.objects.select_related("comment", "comment__project", "comment__project__developer").order_by("-created_at"):
+    for r in CommentReport.objects.select_related("comment", "comment__project", "comment__project__developer").order_by("-created_at")[:2000]:
         items.append({"id": r.id, "kind": "comment", "project_name": r.comment.project.name,
                       "developer_name": r.comment.project.developer.get_full_name() or r.comment.project.developer.username,
                       "author_name": r.comment.author_name, "reason": r.reason, "description": r.description,
                       "status": r.status, "created_at": r.created_at.isoformat()})
     items.sort(key=lambda item: item["created_at"], reverse=True)
-    return ok(items)
+    start, size = bounded_page(request)
+    if start is None:
+        return err("Paramètres de pagination invalides.", 400)
+    return ok(items[start:start + size])
+
 
 
 @admin_only
 def admin_suspended_developers(request):
     qs = DeveloperProfile.objects.select_related("user").filter(status="SUSPENDU", email_verified=True, user__is_staff=False).order_by("-user__date_joined")
-    return ok([{"id":p.user_id,"display_name":p.user.get_full_name() or p.user.username,"username":p.public_username or p.user.username,
-                "email":p.user.email,"created_at":p.user.date_joined.isoformat(),"suspension_reason":p.suspension_reason,
-                "appeal_message":p.appeal_message,"appeal_status":p.appeal_status,
-                "appealed_at":p.appealed_at.isoformat() if p.appealed_at else None} for p in qs])
+    start, size = bounded_page(request)
+    if start is None:
+        return err("Paramètres de pagination invalides.", 400)
+    rows = qs[start:start + size]
+    return ok([{"id": p.user_id, "display_name": p.user.get_full_name() or p.user.username,
+                "username": p.public_username or p.user.username, "email": p.user.email,
+                "created_at": p.user.date_joined.isoformat(), "suspension_reason": p.suspension_reason,
+                "appeal_message": p.appeal_message, "appeal_status": p.appeal_status,
+                "appealed_at": p.appealed_at.isoformat() if p.appealed_at else None} for p in rows])
+
 
 
 @admin_only
@@ -2439,9 +2684,10 @@ def admin_developer_detail(request,user_id):
     return ok({"id":u.id,"display_name":u.get_full_name() or u.username,"username":p.public_username or u.username,"email":u.email,"created_at":u.date_joined.isoformat(),"status":p.status,
                "suspension_reason":p.suspension_reason,"appeal_message":p.appeal_message,"appeal_status":p.appeal_status,
                "appealed_at":p.appealed_at.isoformat() if p.appealed_at else None,
-               "projects":[{"id":x.id,"name":x.name,"status":x.status} for x in projects],
+               "projects":[{"id":x.id,"name":x.name,"status":x.status} for x in projects.order_by("-created_at")[:1000]],
+               "projects_count":projects.count(),"projects_truncated":projects.count() > 1000,
                "stats":{"total_views":Event.objects.filter(project__developer=u,type="view").count(),"total_visit_clicks":Event.objects.filter(project__developer=u,type="visit_click").count(),"total_installs":Event.objects.filter(project__developer=u,type="install").count()},
-               "reports":[{"project_name":r.project.name,"reason":r.reason} for r in Report.objects.filter(project__developer=u).order_by("-created_at")]})
+               "reports":[{"project_name":r.project.name,"reason":r.reason} for r in Report.objects.filter(project__developer=u).select_related("project").order_by("-created_at")[:1000]]})
 
 @admin_only
 def admin_developer_suspend(request,user_id):
@@ -2517,7 +2763,10 @@ def _create_notification(recipient, title, body="", category="system", target_ur
 @require("dev")
 def dev_notifications(request):
     if request.method == "GET":
-        rows = Notification.objects.filter(recipient=request.api_user)[:200]
+        start, size = bounded_page(request, default_size=500, max_size=500)
+        if start is None:
+            return err("Paramètres de pagination invalides.", 400)
+        rows = Notification.objects.filter(recipient=request.api_user).order_by("-created_at")[start:start + size]
         return ok([{
             "id": n.id, "title": n.title, "body": n.body,
             "category": n.category, "target_url": n.target_url,
@@ -2681,17 +2930,26 @@ def admin_message_all_developers(request):
 
 @admin_only
 def admin_publications(request):
-    qs=(Project.objects.select_related("developer").defer("icon_data").all()
-        .annotate(
-            favorites_count=Count("favorites", distinct=True),
-            comments_total=Count("comments", distinct=True),
-            visits_total=Count("events", filter=Q(events__type="view"), distinct=True),
-            installs_total=Count("events", filter=Q(events__type="install"), distinct=True),
-        ))
-    s=request.GET.get("search","").strip(); status=request.GET.get("status","").strip()
-    if s: qs=qs.filter(Q(name__icontains=s)|Q(developer__username__icontains=s)|Q(developer__first_name__icontains=s))
-    if status: qs=qs.filter(status=status)
-    return ok([project_admin(p, include_icon_data=False) for p in qs.order_by("-created_at")])
+    if request.method != "GET":
+        return err("Méthode non autorisée.", 405)
+    qs = (Project.objects.select_related("developer").defer("icon_data").all()
+          .annotate(
+              favorites_count=Count("favorites", distinct=True),
+              comments_total=Count("comments", distinct=True),
+              visits_total=Count("events", filter=Q(events__type="view"), distinct=True),
+              installs_total=Count("events", filter=Q(events__type="install"), distinct=True),
+          ))
+    search = request.GET.get("search", "").strip()[:100]
+    status = request.GET.get("status", "").strip()[:20]
+    if search:
+        qs = qs.filter(Q(name__icontains=search) | Q(developer__username__icontains=search) | Q(developer__first_name__icontains=search))
+    if status:
+        qs = qs.filter(status=status)
+    start, size = bounded_page(request)
+    if start is None:
+        return err("Paramètres de pagination invalides.", 400)
+    return ok([project_admin(p, include_icon_data=False) for p in qs.order_by("-created_at")[start:start + size]])
+
 
 def project_admin(p, include_icon_data=True):
     d={**project_public(p, include_icon_data=include_icon_data),"developer_name":p.developer.get_full_name() or p.developer.username}
@@ -2714,9 +2972,9 @@ def admin_publication_detail(request,project_id):
     p=Project.objects.select_related("developer").filter(id=project_id).first()
     if not p:return err("Publication introuvable.",404)
     d=project_admin(p);d["rejection_reason"]=p.rejection_reason;d["suspension_reason"]=p.suspension_reason
-    d["comments"]=[{"id":c.id,"author_name":c.author_name,"content":c.content,"is_hidden":c.is_hidden,"created_at":c.created_at.isoformat()} for c in p.comments.order_by("-created_at")]
-    d["comment_reports"]=[{"comment_id":r.comment_id,"comment_author":r.comment.author_name,"reason":r.reason,"description":r.description,"created_at":r.created_at.isoformat(),"status":r.status} for r in CommentReport.objects.filter(comment__project=p).select_related("comment").order_by("-created_at")]
-    d["reports"]=[{"reason":r.reason,"description":r.description} for r in p.reports.order_by("-created_at")]
+    d["comments"]=[{"id":c.id,"author_name":c.author_name,"content":c.content,"is_hidden":c.is_hidden,"created_at":c.created_at.isoformat()} for c in p.comments.order_by("-created_at")[:500]]
+    d["comment_reports"]=[{"comment_id":r.comment_id,"comment_author":r.comment.author_name,"reason":r.reason,"description":r.description,"created_at":r.created_at.isoformat(),"status":r.status} for r in CommentReport.objects.filter(comment__project=p).select_related("comment").order_by("-created_at")[:500]]
+    d["reports"]=[{"reason":r.reason,"description":r.description} for r in p.reports.order_by("-created_at")[:500]]
     return ok(d)
 
 @admin_only
@@ -2780,8 +3038,11 @@ def admin_messages(request):
         qs = qs.filter(sender=request.api_user)
     else:
         qs = qs.filter(recipient=request.api_user)
+    start, size = bounded_page(request)
+    if start is None:
+        return err("Paramètres de pagination invalides.", 400)
     rows = []
-    for m in qs.order_by("-created_at")[:300]:
+    for m in qs.order_by("-created_at")[start:start + size]:
         other = m.sender if box == "inbox" else m.recipient
         rows.append({
             "id": m.id, "subject": m.subject, "content": m.content,
@@ -2795,6 +3056,7 @@ def admin_messages(request):
             "is_reply": bool(m.parent_id),
         })
     return ok(rows)
+
 
 @admin_only
 def admin_message_detail(request, message_id):
@@ -2874,6 +3136,7 @@ def _validate_campaign_image(value):
     }
     if not signatures.get(mime, False):
         raise ValueError("Le contenu du fichier ne correspond pas à une image valide.")
+    validate_raster_image(raw, mime)
     return value
 
 
@@ -2900,25 +3163,36 @@ def _campaign_payload(campaign):
 @require("dev")
 def dev_sponsored_campaigns(request):
     if request.method == "GET":
-        qs = SponsoredCampaign.objects.filter(project__developer=request.api_user).select_related("project", "project__developer")
-        return ok([_campaign_payload(c) for c in qs])
-    if request.method != "POST": return err("Méthode non autorisée.", 405)
+        qs = SponsoredCampaign.objects.filter(project__developer=request.api_user).select_related("project", "project__developer").order_by("-created_at")
+        start, size = bounded_page(request)
+        if start is None:
+            return err("Paramètres de pagination invalides.", 400)
+        return ok([_campaign_payload(c) for c in qs[start:start + size]])
+    if request.method != "POST":
+        return err("Méthode non autorisée.", 405)
+    if _rate_limited(request, "dev_campaign_create", 5, 86400, identity=str(request.api_user.id)):
+        return err("Limite quotidienne de création de campagnes atteinte.", 429)
     b = json_body(request)
-    try: project_id = int(b.get("project_id"))
-    except (TypeError, ValueError): return err("Projet invalide.")
+    try:
+        project_id = int(b.get("project_id"))
+    except (TypeError, ValueError):
+        return err("Projet invalide.")
     project = Project.objects.filter(id=project_id, developer=request.api_user, status="PUBLIE").first()
-    if not project: return err("Projet publié introuvable ou non autorisé.", 404)
+    if not project:
+        return err("Projet publié introuvable ou non autorisé.", 404)
     title = str(b.get("title") or project.name).strip()[:160]
-    if not title: return err("Le titre de la campagne est requis.")
+    if not title:
+        return err("Le titre de la campagne est requis.")
     categories = b.get("target_categories", [])
-    if not isinstance(categories, list) or any(not isinstance(x, str) for x in categories):
-        return err("Les catégories ciblées doivent être une liste de textes.")
-    categories = list(dict.fromkeys(x.strip()[:100] for x in categories if x.strip()))[:30]
+    if not isinstance(categories, list) or len(categories) > 30 or any(not isinstance(x, str) or len(x) > 100 for x in categories):
+        return err("Les catégories ciblées doivent être une liste de 30 textes maximum.")
+    categories = list(dict.fromkeys(x.strip() for x in categories if x.strip()))
     campaign = SponsoredCampaign.objects.create(
         project=project, title=title, target_categories=categories,
         status="EN_ATTENTE", payment_status="NON_PAYE",
     )
     return ok(_campaign_payload(campaign), 201)
+
 
 @csrf_exempt
 @admin_only
@@ -2926,8 +3200,11 @@ def admin_sponsored_campaigns(request):
     if request.method == "GET":
         qs = SponsoredCampaign.objects.select_related("project", "project__developer").all()
         status = request.GET.get("status", "").strip()
-        if status: qs = qs.filter(status=status)
-        return ok([_campaign_payload(c) for c in qs])
+        if status: qs = qs.filter(status=status[:20])
+        start, size = bounded_page(request)
+        if start is None:
+            return err("Paramètres de pagination invalides.", 400)
+        return ok([_campaign_payload(c) for c in qs.order_by("-created_at")[start:start + size]])
     if request.method != "POST": return err("Méthode non autorisée.", 405)
     b = json_body(request)
     try: project_id = int(b.get("project_id"))
@@ -3012,9 +3289,11 @@ def admin_sponsored_campaign_detail(request, campaign_id):
 
 @csrf_exempt
 def public_sponsored_campaign(request):
-    """Retourne toutes les campagnes actives correspondant aux centres d'intérêt."""
+    """Retourne les campagnes actives correspondant aux centres d'intérêt."""
     if request.method != "GET":
         return err("Méthode non autorisée.", 405)
+    if not has_tracking_consent(request):
+        return ok([])
     visitor = _visitor_from_request(request)
     if not visitor:
         return ok([])
@@ -3035,7 +3314,7 @@ def public_sponsored_campaign(request):
         Q(ends_at__isnull=True) | Q(ends_at__gt=now)
     )
     eligible = []
-    for campaign in campaigns:
+    for campaign in campaigns.order_by("-created_at")[:500]:
         targets = campaign.target_categories or []
         if not targets or preferred.intersection(str(x).strip().casefold() for x in targets):
             eligible.append(campaign)
@@ -3043,6 +3322,7 @@ def public_sponsored_campaign(request):
     # Expiration la plus proche d'abord ; campagnes sans date de fin ensuite ;
     # à expiration égale, la campagne créée le plus récemment est prioritaire.
     eligible.sort(key=lambda c: (c.ends_at is None, c.ends_at or timezone.datetime.max.replace(tzinfo=timezone.get_current_timezone()), -c.created_at.timestamp()))
+    eligible = eligible[:100]
     return ok([{
         "id": campaign.id,
         "title": campaign.title,
@@ -3058,6 +3338,8 @@ def public_sponsored_campaign_event(request, campaign_id):
     """Enregistre une impression ou un clic publicitaire pour un visiteur connu."""
     if request.method != "POST":
         return err("Méthode non autorisée.", 405)
+    if not has_tracking_consent(request):
+        return err("L'enregistrement publicitaire nécessite votre acceptation.", 403)
     visitor = _visitor_from_request(request)
     if not visitor:
         return err("Identité visiteur invalide. Rechargez la page.", 401)
