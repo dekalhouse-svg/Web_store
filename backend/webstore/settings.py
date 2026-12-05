@@ -5,6 +5,10 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 DEBUG = os.environ.get("DJANGO_DEBUG", "false").lower() == "true"
 # Une icône de 5 Mo encodée en Base64 dépasse 6,6 Mo dans le JSON.
 DATA_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
+FILE_UPLOAD_MAX_MEMORY_SIZE = 2 * 1024 * 1024
+WS_VISITOR_COOKIE_SAMESITE = os.environ.get("WS_VISITOR_COOKIE_SAMESITE", "Lax").strip().capitalize()
+if WS_VISITOR_COOKIE_SAMESITE not in {"Lax", "Strict", "None"}:
+    WS_VISITOR_COOKIE_SAMESITE = "Lax"
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "").strip()
 if not SECRET_KEY:
     if DEBUG:
@@ -65,17 +69,20 @@ if DATABASE_URL:
         "default": dj_database_url.parse(
             DATABASE_URL,
             conn_max_age=600,
-            ssl_require=True,
+            ssl_require=not DEBUG,
         )
     }
-else:
+elif DEBUG:
+    # En local, DB_PATH est désormais réellement utilisé; SQLite évite
+    # d'exiger un serveur PostgreSQL avant le premier test.
     DATABASES = {
-    "default": dj_database_url.config(
-        default=os.environ.get("DATABASE_URL"),
-        conn_max_age=600,
-        ssl_require=True
-    )
+        "default": {
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": os.environ.get("DB_PATH", str(BASE_DIR / "db.sqlite3")),
+        }
     }
+else:
+    raise RuntimeError("DATABASE_URL doit être configurée en production.")
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
     {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator", "OPTIONS": {"min_length": 12}},
@@ -128,6 +135,9 @@ WEBPUSH_VAPID_SUBJECT = os.environ.get("WEBPUSH_VAPID_SUBJECT", "mailto:dekalhou
 
 # En-têtes de sécurité HTTP (API servie par Django).
 SECURE_CONTENT_TYPE_NOSNIFF = True
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = "Lax"
+CSRF_COOKIE_SAMESITE = "Lax"
 SECURE_REFERRER_POLICY = "strict-origin-when-cross-origin"
 X_FRAME_OPTIONS = "DENY"
 SECURE_CROSS_ORIGIN_OPENER_POLICY = "same-origin"
