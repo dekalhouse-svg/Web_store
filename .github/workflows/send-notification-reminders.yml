@@ -54,3 +54,6 @@ jobs:
 
       - name: Envoyer les rappels dus
         run: python manage.py send_notification_reminders
+
+      - name: Nettoyer les données temporaires de sécurité
+        run: python manage.py cleanup_security_records
