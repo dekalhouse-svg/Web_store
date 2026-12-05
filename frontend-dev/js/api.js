@@ -3,41 +3,33 @@
 const WebStoreDevAPI = (() => {
 
 const API_BASE_URL = (window.WEBSTORE_API_BASE_URL || "http://127.0.0.1:8000/api").replace(/\/+$/, "");
-  const TOKEN_KEY = "webstore_dev_token";
-  // Migre une session déjà ouverte depuis sessionStorage vers le stockage persistant.
-  try {
-    const legacyToken = sessionStorage.getItem(TOKEN_KEY);
-    if (legacyToken && !localStorage.getItem(TOKEN_KEY)) {
-      localStorage.setItem(TOKEN_KEY, legacyToken);
-    }
-    sessionStorage.removeItem(TOKEN_KEY);
-  } catch (_) {}
-
-  function getToken() {
-    try { return localStorage.getItem(TOKEN_KEY); } catch (_) { return null; }
-  }
-
-  function setToken(token) {
+  const AUTH_MARKER = "webstore_dev_authenticated";
+  try { localStorage.removeItem("webstore_dev_token"); sessionStorage.removeItem("webstore_dev_token"); } catch (_) {}
+  function setAuthenticated(value) {
     try {
-      if (token) localStorage.setItem(TOKEN_KEY, token);
-      else localStorage.removeItem(TOKEN_KEY);
-      sessionStorage.removeItem(TOKEN_KEY);
+      if (value) localStorage.setItem(AUTH_MARKER, "1");
+      else localStorage.removeItem(AUTH_MARKER);
     } catch (_) {}
+  }
+  function isAuthenticated() {
+    try { return localStorage.getItem(AUTH_MARKER) === "1"; } catch (_) { return false; }
   }
 
   async function request(path, options = {}) {
-    const token = getToken();
     const normalizedPath = path.startsWith("/") ? path : `/${path}`;
     const response = await fetch(`${API_BASE_URL}${normalizedPath}`, {
+      ...options,
       headers: {
         "Content-Type": "application/json",
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        "X-Requested-With": "XMLHttpRequest",
+        "X-Auth-Transport": "cookie",
+        ...(options.headers || {}),
       },
-      ...options,
+      credentials: "include",
     });
 
     if (response.status === 401) {
-      setToken(null);
+      setAuthenticated(false);
       if (!location.pathname.endsWith("/login.html")) {
         window.location.href = "login.html";
       }
@@ -54,15 +46,15 @@ const API_BASE_URL = (window.WEBSTORE_API_BASE_URL || "http://127.0.0.1:8000/api
   }
 
   return {
-    isAuthenticated: () => Boolean(getToken()),
+    isAuthenticated,
     logout: async () => {
       try {
-        if (getToken()) {
+        if (isAuthenticated()) {
           await request("/dev/logout/", { method: "POST" });
         }
       } finally {
         // Efface toujours le jeton local, même si le serveur est momentanément indisponible.
-        setToken(null);
+        setAuthenticated(false);
       }
     },
 
@@ -71,15 +63,15 @@ const API_BASE_URL = (window.WEBSTORE_API_BASE_URL || "http://127.0.0.1:8000/api
       request("/dev/register/", { method: "POST", body: JSON.stringify(payload) }),
     verifyEmail: async (payload) => {
       const data = await request("/dev/verify-email/", { method: "POST", body: JSON.stringify(payload) });
-      if (data?.token) setToken(data.token);
+      if (data?.user) setAuthenticated(true);
       return data;
     },
     resendVerificationCode: (email) =>
       request("/dev/resend-code/", { method: "POST", body: JSON.stringify({ email }) }),
     login: async (payload) => {
       const data = await request("/dev/login/", { method: "POST", body: JSON.stringify(payload) });
-      if (data?.token) setToken(data.token);
-      else if (data?.suspended) setToken(null);
+      if (data?.user) setAuthenticated(true);
+      else if (data?.suspended) setAuthenticated(false);
       return data;
     },
     submitSuspensionAppeal: (payload) => request("/dev/suspension/appeal/", { method: "POST", body: JSON.stringify(payload) }),
