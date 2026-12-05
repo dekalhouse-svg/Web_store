@@ -3,7 +3,7 @@ from html import escape as html_escape
 from datetime import timedelta
 from urllib.request import Request, urlopen
 from urllib.parse import urljoin, urlparse, urlsplit, quote
-import socket, ipaddress, ssl, http.client, time, threading
+import socket, ipaddress, ssl, http.client, time
 from urllib.request import Request, urlopen
 from functools import wraps
 from django.http import JsonResponse, HttpResponse
@@ -61,10 +61,16 @@ def api_root(request): return ok({"service":"WEB STORE API","version":"1.0"})
 
 def hash_token(raw): return hashlib.sha256(raw.encode()).hexdigest()
 
+def normalize_project_url(value):
+    """Supprime tous les espaces et caractères blancs d'une URL de projet."""
+    return "".join(str(value or "").split())
+
+
 def valid_project_url(value):
     try:
-        parsed = urlparse(str(value).strip())
-        return parsed.scheme in {"http", "https"} and bool(parsed.netloc)
+        normalized = normalize_project_url(value)
+        parsed = urlparse(normalized)
+        return parsed.scheme.lower() in {"http", "https"} and bool(parsed.netloc)
     except Exception:
         return False
 def issue_token(user, kind, request=None):
@@ -1639,13 +1645,16 @@ def validate_project_payload_fields(name, description, url, category, tags):
         raise ValueError("Le nom du projet doit contenir entre 1 et 160 caractères.")
     if not isinstance(description, str) or len(description) > 12000:
         raise ValueError("La description ne doit pas dépasser 12 000 caractères.")
-    if not isinstance(url, str) or len(url.strip()) > 500 or not valid_project_url(url):
+    if not isinstance(url, str):
+        raise ValueError("L'URL doit être une adresse HTTP(S) valide de 500 caractères maximum.")
+    url = normalize_project_url(url)
+    if len(url) > 500 or not valid_project_url(url):
         raise ValueError("L'URL doit être une adresse HTTP(S) valide de 500 caractères maximum.")
     if not isinstance(category, str) or len(category.strip()) > 100:
         raise ValueError("La catégorie ne doit pas dépasser 100 caractères.")
     if not isinstance(tags, list) or len(tags) > 30 or any(not isinstance(tag, str) or len(tag.strip()) > 50 for tag in tags):
         raise ValueError("Les tags doivent être une liste de 30 textes maximum de 50 caractères chacun.")
-    return name.strip(), description.strip(), url.strip(), category.strip(), list(dict.fromkeys(tag.strip() for tag in tags if tag.strip()))
+    return name.strip(), description.strip(), url, category.strip(), list(dict.fromkeys(tag.strip() for tag in tags if tag.strip()))
 
 
 def create_dev_project(u, b):
@@ -2911,36 +2920,20 @@ def admin_message_all_developers(request):
     Message.objects.bulk_create(messages)
     notification_count = 0
     for recipient, message in zip(recipient_list, messages):
-        # La notification interne ne dépend pas du service Push externe.
         _create_notification(
             recipient, subject or "Nouveau message de l'administration",
             content[:240], category="message",
             target_url=f"/pages/messages.html?id={message.id}",
-            send_push=False,
         )
         notification_count += 1
-
-    # Les e-mails ne doivent plus prolonger la requête HTTP : leur envoi se fait
-    # dans un thread dédié après l'enregistrement des messages et notifications.
-    sender_id = request.api_user.id
-    recipient_ids = [recipient.id for recipient in recipient_list]
-    def deliver_broadcast_emails():
-        sender = User.objects.filter(pk=sender_id).first()
-        if not sender:
-            return
-        for recipient in User.objects.filter(pk__in=recipient_ids).iterator():
-            try:
-                _email_admin_message(recipient, subject, content, sender)
-            except Exception:
-                # Une adresse ou une panne fournisseur ne doit pas interrompre les autres envois.
-                continue
-    threading.Thread(target=deliver_broadcast_emails, name="webstore-broadcast-email", daemon=True).start()
-
+    email_sent_count = sum(
+        1 for recipient in recipient_list
+        if _email_admin_message(recipient, subject, content, request.api_user)
+    )
     return ok({
-        "message": "Message envoyé à tous les développeurs actifs. Les e-mails sont en cours d'envoi.",
+        "message": "Message envoyé à tous les développeurs actifs.",
         "sent_count": len(messages),
-        "email_sent_count": 0,
-        "email_queued_count": len(recipient_ids),
+        "email_sent_count": email_sent_count,
         "notification_count": notification_count,
     }, 201)
 
@@ -3103,12 +3096,6 @@ def admin_message_detail(request, message_id):
         "sender_email": m.sender.email,
         "recipient_name": m.recipient.get_full_name() or m.recipient.username,
         "recipient_email": m.recipient.email,
-        "replies": [{
-            "id": reply.id,
-            "content": reply.content,
-            "created_at": reply.created_at.isoformat(),
-            "is_mine": reply.sender_id == request.api_user.id,
-        } for reply in m.replies.select_related("sender").order_by("created_at")],
     })
 
 @admin_only
