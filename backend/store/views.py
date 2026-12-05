@@ -543,7 +543,18 @@ def project_comments(request, slug):
         return err("Projet introuvable.", 404)
 
     if request.method == "GET":
-        comments = project.comments.filter(is_hidden=False).order_by("-created_at")
+        # Réponse conservée sous forme de tableau pour compatibilité frontend.
+        # Le curseur "before" permet de charger les pages suivantes sans OFFSET coûteux.
+        try:
+            limit = int(request.GET.get("limit", "100"))
+        except (TypeError, ValueError):
+            limit = 100
+        limit = max(1, min(limit, 100))
+        comments = project.comments.filter(is_hidden=False)
+        before = request.GET.get("before", "").strip()
+        if before.isdigit():
+            comments = comments.filter(id__lt=int(before))
+        comments = comments.order_by("-id")[:limit]
         return ok([{
             "id": comment.id,
             "author_name": comment.author_name,
@@ -2082,6 +2093,10 @@ def admin_passkey_fallback_send(request):
         return err("Cette demande de connexion a expiré. Recommencez.", 401)
     if row.email_sent_at and row.email_sent_at > timezone.now() - timedelta(seconds=60):
         return err("Attendez une minute avant de demander un nouveau code.", 429)
+    # Quota quotidien lié au compte, indépendant de l'adresse IP.
+    # Le compteur est partagé entre workers via la base de données.
+    if not _consume_email_quota(f"admin_mfa_fallback:{row.user.email.strip().lower()}", 5):
+        return err("Limite quotidienne de codes de secours atteinte. Réessayez demain.", 429)
     code = f"{secrets.randbelow(1000000):06d}"
     row.email_code_hash = hmac.new(settings.SECRET_KEY.encode(), f"{row.user.pk}:admin_mfa:{code}".encode(), hashlib.sha256).hexdigest()
     row.email_sent_at = timezone.now()
@@ -2101,7 +2116,11 @@ def admin_passkey_fallback_send(request):
 def admin_passkey_fallback_verify(request):
     if request.method != "POST":
         return err("Méthode non autorisée.", 405)
+    if _rate_limited(request, "admin_mfa_fallback_verify_ip", 15, 900):
+        return err("Trop de tentatives de vérification. Réessayez plus tard.", 429)
     body = json_body(request)
+    if not isinstance(body, dict):
+        return err("Données de vérification invalides.", 400)
     token = str(body.get("mfa_token", ""))
     if not token or len(token) > 160:
         return err("Cette demande de connexion a expiré. Recommencez.", 401)
