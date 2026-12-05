@@ -3,7 +3,7 @@ from html import escape as html_escape
 from datetime import timedelta
 from urllib.request import Request, urlopen
 from urllib.parse import urljoin, urlparse, urlsplit, quote
-import socket, ipaddress, ssl, http.client, time
+import socket, ipaddress, ssl, http.client, time, threading
 from urllib.request import Request, urlopen
 from functools import wraps
 from django.http import JsonResponse, HttpResponse
@@ -89,8 +89,7 @@ def auth_success(request, user, kind, payload):
     response.set_cookie(
         _auth_cookie_name(kind), raw,
         max_age=int((ADMIN_API_TOKEN_TTL if kind == "admin" else API_TOKEN_TTL).total_seconds()),
-        httponly=True, secure=not settings.DEBUG,
-        samesite=getattr(settings, "WS_AUTH_COOKIE_SAMESITE", "None"), path="/api/",
+        httponly=True, secure=not settings.DEBUG, samesite="Lax", path="/api/",
     )
     return response
 
@@ -1338,8 +1337,7 @@ def dev_logout(request):
             kind="dev",
         ).delete()
     response = HttpResponse(status=204)
-    response.delete_cookie(_auth_cookie_name("dev"), path="/api/",
-                           samesite=getattr(settings, "WS_AUTH_COOKIE_SAMESITE", "None"))
+    response.delete_cookie(_auth_cookie_name("dev"), path="/api/", samesite="Lax")
     return response
 
 
@@ -2041,8 +2039,7 @@ def admin_logout(request):
             kind="admin",
         ).delete()
     response = HttpResponse(status=204)
-    response.delete_cookie(_auth_cookie_name("admin"), path="/api/",
-                           samesite=getattr(settings, "WS_AUTH_COOKIE_SAMESITE", "None"))
+    response.delete_cookie(_auth_cookie_name("admin"), path="/api/", samesite="Lax")
     return response
 
 
@@ -2914,20 +2911,36 @@ def admin_message_all_developers(request):
     Message.objects.bulk_create(messages)
     notification_count = 0
     for recipient, message in zip(recipient_list, messages):
+        # La notification interne ne dépend pas du service Push externe.
         _create_notification(
             recipient, subject or "Nouveau message de l'administration",
             content[:240], category="message",
             target_url=f"/pages/messages.html?id={message.id}",
+            send_push=False,
         )
         notification_count += 1
-    email_sent_count = sum(
-        1 for recipient in recipient_list
-        if _email_admin_message(recipient, subject, content, request.api_user)
-    )
+
+    # Les e-mails ne doivent plus prolonger la requête HTTP : leur envoi se fait
+    # dans un thread dédié après l'enregistrement des messages et notifications.
+    sender_id = request.api_user.id
+    recipient_ids = [recipient.id for recipient in recipient_list]
+    def deliver_broadcast_emails():
+        sender = User.objects.filter(pk=sender_id).first()
+        if not sender:
+            return
+        for recipient in User.objects.filter(pk__in=recipient_ids).iterator():
+            try:
+                _email_admin_message(recipient, subject, content, sender)
+            except Exception:
+                # Une adresse ou une panne fournisseur ne doit pas interrompre les autres envois.
+                continue
+    threading.Thread(target=deliver_broadcast_emails, name="webstore-broadcast-email", daemon=True).start()
+
     return ok({
-        "message": "Message envoyé à tous les développeurs actifs.",
+        "message": "Message envoyé à tous les développeurs actifs. Les e-mails sont en cours d'envoi.",
         "sent_count": len(messages),
-        "email_sent_count": email_sent_count,
+        "email_sent_count": 0,
+        "email_queued_count": len(recipient_ids),
         "notification_count": notification_count,
     }, 201)
 
@@ -3090,6 +3103,12 @@ def admin_message_detail(request, message_id):
         "sender_email": m.sender.email,
         "recipient_name": m.recipient.get_full_name() or m.recipient.username,
         "recipient_email": m.recipient.email,
+        "replies": [{
+            "id": reply.id,
+            "content": reply.content,
+            "created_at": reply.created_at.isoformat(),
+            "is_mine": reply.sender_id == request.api_user.id,
+        } for reply in m.replies.select_related("sender").order_by("created_at")],
     })
 
 @admin_only
