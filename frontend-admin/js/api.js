@@ -11,42 +11,33 @@ const WebStoreAdminAPI = (() => {
 const API_BASE_URL = (window.WEBSTORE_API_BASE_URL || "http://127.0.0.1:8000/api").replace(/\/+$/, "");
 const TOKEN_KEY = "webstore_admin_token";
 
-function getToken() {
+const AUTH_MARKER = "webstore_admin_authenticated";
+try { localStorage.removeItem(TOKEN_KEY); sessionStorage.removeItem(TOKEN_KEY); } catch (_) {}
+function setAuthenticated(value) {
   try {
-    return localStorage.getItem(TOKEN_KEY);
-  } catch (_) {
-    return sessionStorage.getItem(TOKEN_KEY);
-  }
+    if (value) localStorage.setItem(AUTH_MARKER, "1");
+    else localStorage.removeItem(AUTH_MARKER);
+  } catch (_) {}
 }
-
-function setToken(token) {
-  try {
-    if (token) {
-      localStorage.setItem(TOKEN_KEY, token);
-      sessionStorage.removeItem(TOKEN_KEY);
-    } else {
-      localStorage.removeItem(TOKEN_KEY);
-      sessionStorage.removeItem(TOKEN_KEY);
-    }
-  } catch (_) {
-    if (token) sessionStorage.setItem(TOKEN_KEY, token);
-    else sessionStorage.removeItem(TOKEN_KEY);
-  }
+function isAuthenticated() {
+  try { return localStorage.getItem(AUTH_MARKER) === "1"; } catch (_) { return false; }
 }
 
   async function request(path, options = {}) {
-    const token = getToken();
     const normalizedPath = path.startsWith("/") ? path : `/${path}`;
     const response = await fetch(`${API_BASE_URL}${normalizedPath}`, {
+      ...options,
       headers: {
         "Content-Type": "application/json",
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        "X-Requested-With": "XMLHttpRequest",
+        "X-Auth-Transport": "cookie",
+        ...(options.headers || {}),
       },
-      ...options,
+      credentials: "include",
     });
 
     if (response.status === 401) {
-      setToken(null);
+      setAuthenticated(false);
       if (!location.pathname.endsWith("/login.html")) {
         window.location.href = "login.html";
       }
@@ -63,32 +54,32 @@ function setToken(token) {
   }
 
   return {
-    isAuthenticated: () => Boolean(getToken()),
+    isAuthenticated,
     logout: async () => {
       try {
-        if (getToken()) {
+        if (isAuthenticated()) {
           await request("/admin/logout/", { method: "POST" });
         }
       } finally {
         // Efface toujours le jeton local, même si le serveur est indisponible.
-        setToken(null);
+        setAuthenticated(false);
       }
     },
 
     login: async (payload) => {
       const data = await request("/admin/login/", { method: "POST", body: JSON.stringify(payload) });
-      if (data?.token) setToken(data.token);
+      if (!data?.mfa_required) setAuthenticated(true);
       return data;
     },
     completePasskeyLogin: async (mfa_token, credential) => {
       const data = await request("/admin/passkeys/login/verify/", { method: "POST", body: JSON.stringify({ mfa_token, credential }) });
-      if (data?.token) setToken(data.token);
+      setAuthenticated(true);
       return data;
     },
     sendMfaFallback: (mfa_token) => request("/admin/passkeys/fallback/send/", { method: "POST", body: JSON.stringify({ mfa_token }) }),
     verifyMfaFallback: async (mfa_token, code) => {
       const data = await request("/admin/passkeys/fallback/verify/", { method: "POST", body: JSON.stringify({ mfa_token, code }) });
-      if (data?.token) setToken(data.token);
+      setAuthenticated(true);
       return data;
     },
     getMe: () => request("/admin/me/"),
