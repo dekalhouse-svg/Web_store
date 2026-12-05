@@ -73,7 +73,11 @@
     getFavorite: slug => request(`/projects/${encodeURIComponent(slug)}/favorite/`, { headers: visitorHeaders() }),
     toggleFavorite: slug => request(`/projects/${encodeURIComponent(slug)}/favorite/`, { method: 'POST', headers: visitorHeaders() }),
     postComment: (slug, payload) => request(`/projects/${encodeURIComponent(slug)}/comments/`, { method: 'POST', headers: visitorHeaders(), body: JSON.stringify(payload) }),
-    getComments: slug => request(`/projects/${encodeURIComponent(slug)}/comments/`),
+    getComments: (slug, before = null) => {
+      const query = new URLSearchParams({ limit: '100' });
+      if (before) query.set('before', String(before));
+      return request(`/projects/${encodeURIComponent(slug)}/comments/?${query.toString()}`);
+    },
     updateComment: (slug, id, token, payload) => request(`/projects/${encodeURIComponent(slug)}/comments/${id}/`, { method: 'PATCH', headers: { 'X-Comment-Token': token }, body: JSON.stringify(payload) }),
     deleteComment: (slug, id, token) => request(`/projects/${encodeURIComponent(slug)}/comments/${id}/`, { method: 'DELETE', headers: { ...visitorHeaders(), 'X-Comment-Token': token } }),
     reportComment: (slug, id, payload) => request(`/projects/${encodeURIComponent(slug)}/comments/${id}/reports/`, { method: 'POST', headers: visitorHeaders(), body: JSON.stringify(payload) }),
