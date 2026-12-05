@@ -23,6 +23,18 @@ function isAuthenticated() {
   try { return localStorage.getItem(AUTH_MARKER) === "1"; } catch (_) { return false; }
 }
 
+  async function getAllPages(path, pageSize = 1000, maxPages = 100) {
+    const results = [];
+    const separator = path.includes("?") ? "&" : "?";
+    for (let page = 1; page <= maxPages; page++) {
+      const batch = await request(`${path}${separator}page=${page}&page_size=${pageSize}`);
+      if (!Array.isArray(batch)) throw new Error("Réponse paginée invalide.");
+      results.push(...batch);
+      if (batch.length < pageSize) break;
+    }
+    return results;
+  }
+
   async function request(path, options = {}) {
     const normalizedPath = path.startsWith("/") ? path : `/${path}`;
     const response = await fetch(`${API_BASE_URL}${normalizedPath}`, {
@@ -85,6 +97,7 @@ function isAuthenticated() {
     getMe: () => request("/admin/me/"),
     changePassword: (payload) => request("/admin/password/change/", { method: "POST", body: JSON.stringify(payload) }),
     getPasskeys: () => request("/admin/passkeys/"),
+    getAuditLogs: () => getAllPages("/admin/audit-logs/", 500),
     getPasskeyRegistrationOptions: (current_password) => request("/admin/passkeys/register/options/", { method: "POST", body: JSON.stringify({ current_password }) }),
     verifyPasskeyRegistration: (challenge_id, credential, device_name) => request("/admin/passkeys/register/verify/", { method: "POST", body: JSON.stringify({ challenge_id, credential, device_name }) }),
     deletePasskey: (id) => request(`/admin/passkeys/${id}/`, { method: "DELETE" }),
@@ -102,14 +115,14 @@ function isAuthenticated() {
     deleteCategoryRelation: (id) => request("/admin/category-relations/", { method: "DELETE", body: JSON.stringify({ id }) }),
 
     // Signalements
-    getReports: () => request("/admin/reports/"),
+    getReports: () => getAllPages("/admin/reports/"),
     resolveReport: (kind, id) => request("/admin/reports/", { method: "POST", body: JSON.stringify({ kind, id }) }),
 
     // Développeurs
-    getSuspendedDevelopers: () => request("/admin/suspended-developers/"),
+    getSuspendedDevelopers: () => getAllPages("/admin/suspended-developers/"),
     getDevelopers: (params = {}) => {
       const query = new URLSearchParams(params).toString();
-      return request(`/admin/developers/${query ? `?${query}` : ""}`);
+      return getAllPages(`/admin/developers/${query ? `?${query}` : ""}`);
     },
     getDeveloper: (id) => request(`/admin/developers/${id}/`),
     suspendDeveloper: (id, reason) => request(`/admin/developers/${id}/suspend/`, { method: "POST", body: JSON.stringify({ reason }) }),
@@ -119,14 +132,14 @@ function isAuthenticated() {
       request(`/admin/developers/${id}/messages/`, { method: "POST", body: JSON.stringify(payload) }),
     sendMessageToAllDevelopers: (payload) =>
       request("/admin/developers/messages/all/", { method: "POST", body: JSON.stringify(payload) }),
-    getMessages: (box = "inbox") => request(`/admin/messages/?box=${encodeURIComponent(box)}`),
+    getMessages: (box = "inbox") => getAllPages(`/admin/messages/?box=${encodeURIComponent(box)}`),
     getMessage: (id) => request(`/admin/messages/${id}/`),
     markMessageRead: (id) => request(`/admin/messages/${id}/`, { method: "PATCH", body: JSON.stringify({ read: true }) }),
     deleteMessage: (id) => request(`/admin/messages/${id}/`, { method: "DELETE" }),
     replyToMessage: (id, content) => request(`/admin/messages/${id}/reply/`, { method: "POST", body: JSON.stringify({ content }) }),
 
     // Campagnes publicitaires
-    getSponsoredCampaigns: (status = "") => request(`/admin/campaigns/${status ? `?status=${encodeURIComponent(status)}` : ""}`),
+    getSponsoredCampaigns: (status = "") => getAllPages(`/admin/campaigns/${status ? `?status=${encodeURIComponent(status)}` : ""}`),
     createSponsoredCampaign: (payload) => request("/admin/campaigns/", { method: "POST", body: JSON.stringify(payload) }),
     updateSponsoredCampaign: (id, payload) => request(`/admin/campaigns/${id}/`, { method: "PATCH", body: JSON.stringify(payload) }),
     deleteSponsoredCampaign: (id) => request(`/admin/campaigns/${id}/`, { method: "DELETE" }),
@@ -134,7 +147,7 @@ function isAuthenticated() {
     // Publications
     getPublications: (params = {}) => {
       const query = new URLSearchParams(params).toString();
-      return request(`/admin/publications/${query ? `?${query}` : ""}`);
+      return getAllPages(`/admin/publications/${query ? `?${query}` : ""}`);
     },
     getPublication: (id) => request(`/admin/publications/${id}/`),
     deleteComment: (id) => request(`/admin/comments/${id}/`, { method: "DELETE" }),
