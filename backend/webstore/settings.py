@@ -6,6 +6,9 @@ DEBUG = os.environ.get("DJANGO_DEBUG", "false").lower() == "true"
 # Une icône de 5 Mo encodée en Base64 dépasse 6,6 Mo dans le JSON.
 DATA_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
 FILE_UPLOAD_MAX_MEMORY_SIZE = 2 * 1024 * 1024
+WS_AUTH_COOKIE_SAMESITE = os.environ.get("WS_AUTH_COOKIE_SAMESITE", "None").strip().capitalize()
+if WS_AUTH_COOKIE_SAMESITE not in {"Lax", "Strict", "None"}:
+    WS_AUTH_COOKIE_SAMESITE = "None"
 WS_VISITOR_COOKIE_SAMESITE = os.environ.get("WS_VISITOR_COOKIE_SAMESITE", "Lax").strip().capitalize()
 if WS_VISITOR_COOKIE_SAMESITE not in {"Lax", "Strict", "None"}:
     WS_VISITOR_COOKIE_SAMESITE = "Lax"
@@ -25,18 +28,21 @@ CORS_ALLOWED_ORIGINS = {
     for origin in os.environ.get("CORS_ALLOWED_ORIGINS", "").split(",")
     if origin.strip()
 }
-if not CORS_ALLOWED_ORIGINS:
-    CORS_ALLOWED_ORIGINS = {
-        "https://web-store-74me.onrender.com",
-        "https://web-store-dev.onrender.com",
-        "https://store-by-dekal.onrender.com",
-    }
-    if DEBUG:
-        CORS_ALLOWED_ORIGINS.update({
-            "http://localhost:5500", "http://127.0.0.1:5500",
-            "http://localhost:5501", "http://127.0.0.1:5501",
-            "http://localhost:8000", "http://127.0.0.1:8000",
-        })
+# Origines officielles des espaces WEB STORE.
+# Les origines Render historiques restent compatibles avec les déploiements existants.
+CORS_ALLOWED_ORIGINS.update({
+    "https://web-store.site",
+    "https://dev.web-store.site",
+    "https://web-store-74me.onrender.com",
+    "https://web-store-dev.onrender.com",
+    "https://store-by-dekal.onrender.com",
+})
+if DEBUG:
+    CORS_ALLOWED_ORIGINS.update({
+        "http://localhost:5500", "http://127.0.0.1:5500",
+        "http://localhost:5501", "http://127.0.0.1:5501",
+        "http://localhost:8000", "http://127.0.0.1:8000",
+    })
 
 INSTALLED_APPS = [
     "django.contrib.auth", "django.contrib.contenttypes", "django.contrib.sessions",
