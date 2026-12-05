@@ -89,7 +89,8 @@ def auth_success(request, user, kind, payload):
     response.set_cookie(
         _auth_cookie_name(kind), raw,
         max_age=int((ADMIN_API_TOKEN_TTL if kind == "admin" else API_TOKEN_TTL).total_seconds()),
-        httponly=True, secure=not settings.DEBUG, samesite="Lax", path="/api/",
+        httponly=True, secure=not settings.DEBUG,
+        samesite=getattr(settings, "WS_AUTH_COOKIE_SAMESITE", "None"), path="/api/",
     )
     return response
 
@@ -1337,7 +1338,8 @@ def dev_logout(request):
             kind="dev",
         ).delete()
     response = HttpResponse(status=204)
-    response.delete_cookie(_auth_cookie_name("dev"), path="/api/", samesite="Lax")
+    response.delete_cookie(_auth_cookie_name("dev"), path="/api/",
+                           samesite=getattr(settings, "WS_AUTH_COOKIE_SAMESITE", "None"))
     return response
 
 
@@ -2039,7 +2041,8 @@ def admin_logout(request):
             kind="admin",
         ).delete()
     response = HttpResponse(status=204)
-    response.delete_cookie(_auth_cookie_name("admin"), path="/api/", samesite="Lax")
+    response.delete_cookie(_auth_cookie_name("admin"), path="/api/",
+                           samesite=getattr(settings, "WS_AUTH_COOKIE_SAMESITE", "None"))
     return response
 
 
