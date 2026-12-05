@@ -17,7 +17,81 @@ function visit(){const u=safeUrl(project.url);if(!u){alert('Adresse du projet in
 function install(){const u=safeUrl(project.url);if(!u){alert('Adresse de cette PWA invalide.');return}WebStoreAPI.trackEvent(slug,'install');alert('La PWA va s’ouvrir dans un nouvel onglet. Si elle est installable, ouvrez le menu de votre navigateur puis choisissez « Installer l’application » ou « Ajouter à l’écran d’accueil ».');window.open(u,'_blank','noopener,noreferrer')}
 async function report(){const reason=prompt('Motif du signalement :');if(!reason?.trim())return;try{await WebStoreAPI.trackVisitor();await WebStoreAPI.postReport(slug,{reason:reason.trim()});alert('Signalement transmis. Merci.')}catch(e){alert(e.message||'Envoi impossible.')}}
 function commentTokens(){try{return JSON.parse(localStorage.getItem('webstore_comment_tokens')||'{}')}catch(_){return {}}}
-async function loadComments(){const box=document.getElementById('commentsList');if(!box)return;try{const comments=await WebStoreAPI.getComments(slug);box.replaceChildren();if(!comments.length){box.innerHTML='<p class="comments-empty">Aucun commentaire pour le moment. Soyez le premier à réagir.</p>';return}const tokens=commentTokens();comments.forEach(c=>{const article=document.createElement('article');article.className='comment-card';const head=document.createElement('div');head.className='comment-head';const author=document.createElement('strong');author.textContent=c.author_name;const date=document.createElement('time');date.textContent=new Date(c.created_at).toLocaleDateString('fr-FR');head.append(author,date);const body=document.createElement('p');body.textContent=c.content;article.append(head,body);const actions=document.createElement('div');actions.className='comment-actions';if(tokens[c.id]){const del=document.createElement('button');del.type='button';del.className='comment-action danger';del.textContent='Supprimer mon commentaire';del.addEventListener('click',()=>deleteOwnComment(c.id,tokens[c.id]));actions.append(del)}const flag=document.createElement('button');flag.type='button';flag.className='comment-action';flag.textContent='Signaler';flag.addEventListener('click',()=>reportComment(c.id));actions.append(flag);article.append(actions);box.append(article)})}catch(e){box.innerHTML='<p class="comments-empty">Impossible de charger les commentaires.</p>'}}
+let commentsCursor = null;
+let commentsLoading = false;
+async function loadComments(reset = true) {
+  const box = document.getElementById('commentsList');
+  if (!box || commentsLoading) return;
+  commentsLoading = true;
+  const oldButton = document.getElementById('loadMoreComments');
+  if (oldButton) oldButton.remove();
+  if (reset) {
+    commentsCursor = null;
+    box.replaceChildren();
+  }
+  try {
+    const comments = await WebStoreAPI.getComments(slug, commentsCursor);
+    if (reset && !comments.length) {
+      const empty = document.createElement('p');
+      empty.className = 'comments-empty';
+      empty.textContent = 'Aucun commentaire pour le moment. Soyez le premier à réagir.';
+      box.replaceChildren(empty);
+      return;
+    }
+    const tokens = commentTokens();
+    comments.forEach(c => {
+      const article = document.createElement('article');
+      article.className = 'comment-card';
+      const head = document.createElement('div');
+      head.className = 'comment-head';
+      const author = document.createElement('strong');
+      author.textContent = c.author_name;
+      const date = document.createElement('time');
+      date.textContent = new Date(c.created_at).toLocaleDateString('fr-FR');
+      head.append(author, date);
+      const body = document.createElement('p');
+      body.textContent = c.content;
+      article.append(head, body);
+      const actions = document.createElement('div');
+      actions.className = 'comment-actions';
+      if (tokens[c.id]) {
+        const del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'comment-action danger';
+        del.textContent = 'Supprimer mon commentaire';
+        del.addEventListener('click', () => deleteOwnComment(c.id, tokens[c.id]));
+        actions.append(del);
+      }
+      const flag = document.createElement('button');
+      flag.type = 'button';
+      flag.className = 'comment-action';
+      flag.textContent = 'Signaler';
+      flag.addEventListener('click', () => reportComment(c.id));
+      actions.append(flag);
+      article.append(actions);
+      box.append(article);
+    });
+    if (comments.length) commentsCursor = comments[comments.length - 1].id;
+    if (comments.length === 100) {
+      const more = document.createElement('button');
+      more.type = 'button';
+      more.id = 'loadMoreComments';
+      more.className = 'action-button';
+      more.textContent = 'Charger plus de commentaires';
+      more.addEventListener('click', () => loadComments(false));
+      box.after(more);
+    }
+  } catch (e) {
+    if (reset) {
+      const error = document.createElement('p');
+      error.className = 'comments-empty';
+      error.textContent = 'Impossible de charger les commentaires.';
+      box.replaceChildren(error);
+    }
+  } finally {
+    commentsLoading = false;
+  }
+}
 async function submitComment(ev){ev.preventDefault();const form=ev.currentTarget,button=document.getElementById('sendComment'),msg=document.getElementById('commentFormMessage');const author=form.elements.author_name.value.trim(),content=form.elements.content.value.trim();if(!author||!content)return;button.disabled=true;msg.textContent='Envoi en cours…';try{await WebStoreAPI.trackVisitor();const data=await WebStoreAPI.postComment(slug,{author_name:author,content});const tokens=commentTokens();tokens[data.id]=data.manage_token;localStorage.setItem('webstore_comment_tokens',JSON.stringify(tokens));form.elements.content.value='';msg.textContent='Votre commentaire a été publié.';await loadComments()}catch(e){msg.textContent=e.message||'Impossible de publier le commentaire.'}finally{button.disabled=false}}
 async function deleteOwnComment(id,token){if(!confirm('Supprimer définitivement votre commentaire ?'))return;try{await WebStoreAPI.deleteComment(slug,id,token);const tokens=commentTokens();delete tokens[id];localStorage.setItem('webstore_comment_tokens',JSON.stringify(tokens));await loadComments()}catch(e){alert(e.message||'Suppression impossible.')}}
 async function reportComment(id){const reason=prompt('Pourquoi signalez-vous ce commentaire ?');if(!reason?.trim())return;try{await WebStoreAPI.trackVisitor();await WebStoreAPI.reportComment(slug,id,{reason:reason.trim()});alert('Commentaire signalé et masqué en attendant la vérification.');await loadComments()}catch(e){alert(e.message||'Signalement impossible.')}}
