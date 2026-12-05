@@ -107,6 +107,14 @@
 @media(max-width:850px){.msg-layout{grid-template-columns:minmax(0,1fr)!important}.msg-list{max-height:310px!important}.msg-detail{min-height:300px}.msg-detail-placeholder{min-height:170px!important}}
 @media(max-width:520px){.msg-heading{align-items:stretch!important}.msg-new-btn{width:100%}.msg-toolbar{gap:9px!important}.msg-tabs{flex:1}.msg-tab{flex:1;padding:9px 7px!important}.msg-detail-title{margin:15px 14px 8px!important;font-size:16px!important}.msg-meta{margin:0 14px}.msg-content{max-width:calc(100% - 28px);margin:16px 14px 12px}.msg-detail-actions{margin:0 14px 12px!important}.msg-form-wrap{padding:13px 12px!important}}
 
+
+/* Liste admin en pleine largeur, comme l'espace développeur. */
+.msg-layout{display:block!important;width:100%!important}
+.msg-layout>.msg-card{width:100%!important;max-width:none!important}
+.msg-list{max-height:none!important;min-height:180px;overflow:visible!important}
+.msg-row{width:100%;box-sizing:border-box;display:block!important;padding:17px 18px!important}
+.msg-row-top{display:flex!important;align-items:center;justify-content:space-between;gap:10px}
+@media(max-width:520px){.msg-row{padding:15px 12px!important}.msg-toolbar{align-items:center!important}.msg-tabs{width:auto!important;flex:1}.msg-tab{min-width:0}.msg-secondary{white-space:nowrap}}
 </style>
 </head>
 <body>
@@ -137,11 +145,11 @@
           <div class="msg-form-actions"><button class="msg-primary" id="sendComposeBtn" type="submit">Envoyer le message</button><button class="msg-secondary" id="cancelComposeBtn" type="button">Annuler</button></div>
         </form>
       </section>
-      <div class="msg-toolbar"><div class="msg-tabs" role="tablist" aria-label="Dossiers de messages"><button class="msg-tab active" id="inboxTab" type="button" role="tab" aria-selected="true">Réception <span id="unreadCount" class="msg-tab-count" hidden>0</span></button><button class="msg-tab" id="sentTab" type="button" role="tab" aria-selected="false">Envoyés</button></div><button class="msg-secondary" id="refreshBtn" type="button">↻ Actualiser</button></div>
+      <div class="msg-toolbar"><div class="msg-tabs" role="tablist" aria-label="Dossiers de messages"><button class="msg-tab active" id="inboxTab" type="button" role="tab" aria-selected="true">Reçu <span id="unreadCount" class="msg-tab-count" hidden>0</span></button><button class="msg-tab" id="sentTab" type="button" role="tab" aria-selected="false">Envoyé</button></div><button class="msg-secondary" id="refreshBtn" type="button">↻ Actualiser</button></div>
       <p id="status" class="msg-status" role="status" aria-live="polite"></p>
       <div class="msg-layout">
         <section class="msg-card" aria-label="Liste des messages"><div class="msg-card-head"><h2 id="listTitle">Boîte de réception</h2><span class="msg-subtitle" id="listCount"></span></div><div id="messageList" class="msg-list"><div class="msg-empty">Chargement des messages…</div></div></section>
-        <section class="msg-card" aria-label="Message sélectionné"><div id="detailPlaceholder" class="msg-detail-placeholder">Sélectionnez un message dans la liste pour afficher son contenu.</div><div id="detailPanel" class="msg-detail" hidden><div class="msg-row-top"><span class="msg-pill" id="readPill">Message</span><span class="msg-subtitle" id="detailDate"></span></div><h2 id="detailSubject" class="msg-detail-title"></h2><div id="detailMeta" class="msg-meta"></div><div id="detailContent" class="msg-content"></div><div class="msg-detail-actions"><button class="msg-danger" id="deleteMessageBtn" type="button">Supprimer</button></div><form id="replyForm" class="msg-form-wrap" hidden><h3>Répondre à ce message</h3><div class="msg-field"><label for="replyContent">Votre réponse</label><textarea id="replyContent" maxlength="10000" required placeholder="Écrivez votre réponse..."></textarea></div><div class="msg-form-actions"><button class="msg-primary" id="replyBtn" type="submit">Envoyer la réponse</button></div></form></div></section>
+
       </div>
     </main>
   </div>
@@ -152,7 +160,7 @@
 <script>
 (() => {
   "use strict";
-  let box = "inbox", selectedId = null, messages = [], developers = [], loadSequence = 0;
+  let box = new URLSearchParams(location.search).get("box") === "sent" ? "sent" : "inbox", selectedId = null, messages = [], developers = [], loadSequence = 0;
   const $ = id => document.getElementById(id);
   const setStatus = (text, kind = "") => { const el = $("status"); el.textContent = text || ""; el.className = "msg-status" + (kind ? " " + kind : ""); };
   const fmt = value => { if (!value) return "Date inconnue"; const d = new Date(value); return Number.isNaN(d.getTime()) ? "Date inconnue" : d.toLocaleString("fr-FR", {dateStyle:"medium", timeStyle:"short"}); };
@@ -160,7 +168,7 @@
   function renderUnread() {
     const count = messages.filter(m => !m.read).length;
     const badge = $("unreadCount"); badge.textContent = count > 99 ? "99+" : String(count); badge.hidden = box !== "inbox" || count === 0;
-    $("inboxTab").setAttribute("aria-label", count ? `Réception, ${count} message(s) non lu(s)` : "Réception");
+    $("inboxTab").setAttribute("aria-label", count ? `Réception, ${count} message(s) non lu(s)` : "Reçu");
   }
   function renderList() {
     const list = $("messageList"); list.replaceChildren();
@@ -190,11 +198,6 @@
       messages = result;
       if (!keepSelection || !messages.some(m => String(m.id) === String(selectedId))) selectedId = null;
       renderList();
-      if (selectedId !== null) {
-        const selected = messages.find(m => String(m.id) === String(selectedId));
-        if (selected) { const row = [...$("messageList").querySelectorAll(".msg-row")].find(el => el.getAttribute("aria-current") === "true"); if (!row) await openMessage(selected.id, {reloadAfterRead:false}); }
-        else resetDetail();
-      } else if (!$("detailPanel").hidden && !keepSelection) resetDetail();
       setStatus(messages.length ? "Messages actualisés." : (box === "inbox" ? "Aucun message reçu." : "Aucun message envoyé."));
     } catch (e) {
       if (seq !== loadSequence) return;
@@ -202,35 +205,12 @@
     }
   }
   function resetDetail() {
-    selectedId = null; $("detailPanel").hidden = true; $("detailPlaceholder").hidden = false; $("replyForm").hidden = true;
-    text($("detailSubject"), ""); text($("detailMeta"), ""); text($("detailContent"), ""); text($("detailDate"), "");
+    selectedId = null;
     for (const b of $("messageList").querySelectorAll(".msg-row")) { b.classList.remove("active"); b.setAttribute("aria-current", "false"); }
   }
-  async function openMessage(id, {reloadAfterRead = true} = {}) {
-    selectedId = id; renderList();
-    try {
-      const m = await WebStoreAdminAPI.getMessage(id);
-      // Vérifie que la sélection n'a pas changé pendant la requête.
-      if (String(selectedId) !== String(id)) return;
-      $("detailPlaceholder").hidden = true; $("detailPanel").hidden = false;
-      text($("detailSubject"), m.subject || "(Sans sujet)"); text($("detailDate"), fmt(m.created_at)); text($("detailContent"), m.content || "");
-      const otherName = box === "inbox" ? (m.sender_name || "Expéditeur") : (m.recipient_name || "Destinataire");
-      const otherEmail = box === "inbox" ? (m.sender_email || "") : (m.recipient_email || "");
-      $("detailMeta").replaceChildren();
-      const who = document.createElement("span"); who.textContent = `${box === "inbox" ? "De" : "À"} : ${otherName}${otherEmail ? " · " + otherEmail : ""}`;
-      const state = document.createElement("span"); state.className = "msg-pill" + (box === "inbox" && !m.read ? " unread" : (box === "sent" && m.read ? " read" : "")); state.textContent = box === "inbox" ? (m.read ? "Lu" : "Non lu") : (m.read ? "✓✓ Vu par le développeur" : "✓ Envoyé · Pas encore lu");
-      $("detailMeta").append(who, state);
-      $("readPill").textContent = box === "inbox" ? "Message reçu" : "Message envoyé";
-      $("replyForm").hidden = box !== "inbox"; $("replyContent").value = "";
-      if (box === "inbox" && !m.read) {
-        await WebStoreAdminAPI.markMessageRead(id);
-        if (String(selectedId) !== String(id)) return;
-        const local = messages.find(x => String(x.id) === String(id)); if (local) local.read = true;
-        renderList(); state.textContent = "Lu"; state.classList.remove("unread");
-        if (reloadAfterRead) refreshUnreadCount();
-      }
-      setStatus("Message ouvert.");
-    } catch (e) { setStatus(e.message || "Impossible d'ouvrir ce message.", "error"); }
+  function openMessage(id) {
+    const targetBox = box === "sent" ? "sent" : "inbox";
+    window.location.href = "message-detail.html?id=" + encodeURIComponent(id) + "&box=" + targetBox;
   }
   async function refreshUnreadCount() {
     try {
@@ -276,20 +256,6 @@
     } catch (err) { setStatus(err.message || "Échec de l'envoi du message.", "error"); }
     finally { btn.disabled = false; text(btn, "Envoyer le message"); }
   });
-  $("deleteMessageBtn").addEventListener("click", async () => {
-    if (selectedId === null || !window.confirm("Supprimer définitivement ce message ?")) return;
-    const id = selectedId; $("deleteMessageBtn").disabled = true;
-    try { await WebStoreAdminAPI.deleteMessage(id); messages = messages.filter(m => String(m.id) !== String(id)); resetDetail(); renderList(); setStatus("Message supprimé.", "success"); }
-    catch (err) { setStatus(err.message || "Impossible de supprimer ce message.", "error"); }
-    finally { $("deleteMessageBtn").disabled = false; }
-  });
-  $("replyForm").addEventListener("submit", async e => {
-    e.preventDefault(); const content = $("replyContent").value.trim(); if (!content || selectedId === null) return;
-    const btn = $("replyBtn"); btn.disabled = true; text(btn, "Envoi en cours…");
-    try { await WebStoreAdminAPI.replyToMessage(selectedId, content); $("replyContent").value = ""; setStatus("Réponse envoyée.", "success"); await loadMessages(); }
-    catch (err) { setStatus(err.message || "Échec de l'envoi de la réponse.", "error"); }
-    finally { btn.disabled = false; text(btn, "Envoyer la réponse"); }
-  });
   async function refreshSentReadStatuses() {
     if (box !== "sent" || document.hidden) return;
     try {
@@ -298,13 +264,9 @@
       const byId = new Map(latest.map(m => [String(m.id), m]));
       messages = messages.map(m => byId.has(String(m.id)) ? {...m, read: byId.get(String(m.id)).read} : m);
       renderList();
-      if (selectedId !== null && !$("detailPanel").hidden) {
-        const current = messages.find(m => String(m.id) === String(selectedId));
-        if (current) { const pill = [...$("detailMeta").children].find(el => el.classList.contains("msg-pill")); if (pill) { pill.textContent = current.read ? "✓✓ Vu par le développeur" : "✓ Envoyé · Pas encore lu"; pill.className = "msg-pill" + (current.read ? " read" : ""); } }
-      }
-    } catch (_) {}
+      } catch (_) {}
   }
-  loadDevelopers(); loadMessages(); window.setInterval(refreshUnreadCount, 30000); window.setInterval(refreshSentReadStatuses, 10000);
+  loadDevelopers(); if (box === "sent") selectBox("sent"); else loadMessages(); window.setInterval(refreshUnreadCount, 30000); window.setInterval(refreshSentReadStatuses, 10000);
 })();
 </script>
 </body>
