@@ -15,6 +15,18 @@ const API_BASE_URL = (window.WEBSTORE_API_BASE_URL || "http://127.0.0.1:8000/api
     try { return localStorage.getItem(AUTH_MARKER) === "1"; } catch (_) { return false; }
   }
 
+  async function getAllPages(path, pageSize = 1000, maxPages = 100) {
+    const results = [];
+    const separator = path.includes("?") ? "&" : "?";
+    for (let page = 1; page <= maxPages; page++) {
+      const batch = await request(`${path}${separator}page=${page}&page_size=${pageSize}`);
+      if (!Array.isArray(batch)) throw new Error("Réponse paginée invalide.");
+      results.push(...batch);
+      if (batch.length < pageSize) break;
+    }
+    return results;
+  }
+
   async function request(path, options = {}) {
     const normalizedPath = path.startsWith("/") ? path : `/${path}`;
     const response = await fetch(`${API_BASE_URL}${normalizedPath}`, {
@@ -89,7 +101,7 @@ const API_BASE_URL = (window.WEBSTORE_API_BASE_URL || "http://127.0.0.1:8000/api
     getDashboardStats: () => request("/dev/dashboard/"),
 
     // Projets
-    getProjects: () => request("/dev/projects/"),
+    getProjects: () => getAllPages("/dev/projects/"),
     getProject: (id) => request(`/dev/projects/${id}/`),
     createProject: (payload) =>
       request("/dev/projects/", { method: "POST", body: JSON.stringify(payload) }),
@@ -100,7 +112,7 @@ const API_BASE_URL = (window.WEBSTORE_API_BASE_URL || "http://127.0.0.1:8000/api
       const query = new URLSearchParams(params).toString();
       return request(`/dev/projects/${id}/stats/${query ? `?${query}` : ""}`);
     },
-    getProjectComments: (id) => request(`/dev/projects/${id}/comments/`),
+    getProjectComments: (id) => getAllPages(`/dev/projects/${id}/comments/`),
     getStatisticsSummary: (params = {}) => {
       if (params.current && params.previous) {
         return request("/dev/statistics/summary/", { method: "POST", body: JSON.stringify(params) });
@@ -108,10 +120,10 @@ const API_BASE_URL = (window.WEBSTORE_API_BASE_URL || "http://127.0.0.1:8000/api
       const query = new URLSearchParams(params).toString();
       return request(`/dev/statistics/summary/${query ? `?${query}` : ""}`);
     },
-    getAllProjectComments: () => request("/dev/comments/"),
+    getAllProjectComments: () => getAllPages("/dev/comments/"),
 
     // Messagerie
-    getMessages: () => request("/dev/messages/"),
+    getMessages: () => getAllPages("/dev/messages/"),
     getMessage: (id) => request(`/dev/messages/${id}/`),
     markMessageRead: (id) =>
       request(`/dev/messages/${id}/`, { method: "PATCH", body: JSON.stringify({ read: true }) }),
@@ -120,7 +132,7 @@ const API_BASE_URL = (window.WEBSTORE_API_BASE_URL || "http://127.0.0.1:8000/api
       request(`/dev/messages/${id}/reply/`, { method: "POST", body: JSON.stringify({ content }) }),
 
     // Notifications persistantes et Web Push
-    getNotifications: () => request("/dev/notifications/"),
+    getNotifications: () => getAllPages("/dev/notifications/", 500),
     markNotificationRead: (id) => request("/dev/notifications/", { method: "PATCH", body: JSON.stringify({ id }) }),
     markAllNotificationsRead: () => request("/dev/notifications/", { method: "PATCH", body: JSON.stringify({ mark_all_read: true }) }),
     getPushPublicKey: () => request("/dev/push/public-key/"),
