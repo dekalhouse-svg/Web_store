@@ -4,9 +4,12 @@
   async function request(path, options = {}) {
     const normalized = path.startsWith('/') ? path : `/${path}`;
     const headers = new Headers(options.headers || {});
+    if (consentAccepted()) headers.set('X-Privacy-Consent', 'accepted');
     if (options.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
+    const method = String(options.method || 'GET').toUpperCase();
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) headers.set('X-Requested-With', 'XMLHttpRequest');
     const response = await fetch(`${API_BASE_URL}${normalized}`, {
-      ...options, headers, credentials: 'omit',
+      ...options, headers, credentials: 'include',
     });
     if (response.status === 204) return null;
     const type = response.headers.get('content-type') || '';
@@ -14,23 +17,67 @@
     if (!response.ok) throw new Error(data?.detail || `Erreur API (${response.status})`);
     return data;
   }
-  function visitorToken() { return localStorage.getItem('webstore_visitor_token') || ''; }
-  async function trackVisitor() {
-    const token = visitorToken();
-    const data = await request('/visitors/track/', { method: 'POST', headers: token ? { 'X-Visitor-Token': token } : {} });
-    if (data?.visitor_token) localStorage.setItem('webstore_visitor_token', data.visitor_token);
-    // L'ancien identifiant n'était pas un secret et ne doit plus être envoyé.
-    localStorage.removeItem('webstore_visitor_id');
-    return data;
+  const CONSENT_KEY = 'webstore_terms_acceptance';
+  const CONSENT_VERSION = '2026-11-13-v2';
+  function consentAccepted() {
+    try { return JSON.parse(localStorage.getItem(CONSENT_KEY) || 'null')?.version === CONSENT_VERSION; }
+    catch (_) { return false; }
   }
-  const visitorHeaders = () => ({ 'X-Visitor-Token': visitorToken() });
+  // Migration unique des anciens jetons localStorage vers un cookie HttpOnly.
+  function legacyVisitorHeader() {
+    return localStorage.getItem('webstore_visitor_token') || '';
+  }
+  let visitorReadyPromise = null;
+  async function trackVisitor() {
+    if (!consentAccepted()) return null;
+    if (visitorReadyPromise) return visitorReadyPromise;
+    const legacy = legacyVisitorHeader();
+    visitorReadyPromise = request('/visitors/track/', {
+      method: 'POST',
+      headers: legacy ? { 'X-Visitor-Token': legacy } : {},
+    }).then(async data => {
+      localStorage.removeItem('webstore_visitor_token');
+      localStorage.removeItem('webstore_visitor_id');
+      let legacyComments = {};
+      try { legacyComments = JSON.parse(localStorage.getItem('webstore_comment_tokens') || '{}') || {}; } catch (_) {}
+      if (legacyComments && typeof legacyComments === 'object' && Object.keys(legacyComments).length) {
+        const entries = Object.entries(legacyComments);
+        for (let index = 0; index < entries.length; index += 100) {
+          await request('/visitors/migrate-comment-tokens/', {
+            method: 'POST',
+            body: JSON.stringify({ tokens: Object.fromEntries(entries.slice(index, index + 100)) }),
+          });
+        }
+        localStorage.removeItem('webstore_comment_tokens');
+      }
+      return data;
+    }).catch(error => {
+      visitorReadyPromise = null;
+      throw error;
+    });
+    return visitorReadyPromise;
+  }
+  const visitorHeaders = () => ({});
   window.WebStoreAPI = {
     request, trackVisitor,
-    trackActivity: payload => request("/visitors/activity/", { method: "POST", headers: visitorHeaders(), body: JSON.stringify(payload) }).catch(() => null),
+    trackActivity: async payload => {
+      if (!consentAccepted()) return null;
+      try { await trackVisitor(); return await request("/visitors/activity/", { method: "POST", headers: visitorHeaders(), body: JSON.stringify(payload) }); }
+      catch (_) { return null; }
+    },
     getCategories: () => request('/categories/'),
-    getRecommendations: () => request("/recommendations/", { headers: visitorHeaders() }),
-    getSponsoredCampaigns: () => request("/sponsored-campaign/", { headers: visitorHeaders() }),
-    trackSponsoredEvent: (id, type) => request(`/sponsored-campaign/${encodeURIComponent(id)}/event/`, { method: "POST", headers: visitorHeaders(), body: JSON.stringify({ type }) }).catch(() => null),
+    getRecommendations: async () => {
+      if (!consentAccepted()) return [];
+      try { await trackVisitor(); return await request("/recommendations/", { headers: visitorHeaders() }); } catch (_) { return []; }
+    },
+    getSponsoredCampaigns: async () => {
+      if (!consentAccepted()) return [];
+      try { await trackVisitor(); return await request("/sponsored-campaign/", { headers: visitorHeaders() }); } catch (_) { return []; }
+    },
+    trackSponsoredEvent: async (id, type) => {
+      if (!consentAccepted()) return null;
+      try { await trackVisitor(); return await request(`/sponsored-campaign/${encodeURIComponent(id)}/event/`, { method: "POST", headers: visitorHeaders(), body: JSON.stringify({ type }) }); } catch (_) { return null; }
+    },
     getProjects: async (params = {}) => {
       const base = new URLSearchParams(params);
       const pageSize = 100;
@@ -56,6 +103,7 @@
       return all;
     },
     getFavoriteStatuses: async slugs => {
+      if (consentAccepted()) await trackVisitor().catch(() => null);
       const unique = [...new Set((Array.isArray(slugs) ? slugs : []).filter(x => typeof x === 'string'))];
       const chunks = [];
       for (let i = 0; i < unique.length; i += 500) chunks.push(unique.slice(i, i + 500));
@@ -78,12 +126,15 @@
       if (before) query.set('before', String(before));
       return request(`/projects/${encodeURIComponent(slug)}/comments/?${query.toString()}`);
     },
-    updateComment: (slug, id, token, payload) => request(`/projects/${encodeURIComponent(slug)}/comments/${id}/`, { method: 'PATCH', headers: { 'X-Comment-Token': token }, body: JSON.stringify(payload) }),
-    deleteComment: (slug, id, token) => request(`/projects/${encodeURIComponent(slug)}/comments/${id}/`, { method: 'DELETE', headers: { ...visitorHeaders(), 'X-Comment-Token': token } }),
+    updateComment: (slug, id, token, payload) => request(`/projects/${encodeURIComponent(slug)}/comments/${id}/`, { method: 'PATCH', headers: token ? { 'X-Comment-Token': token } : {}, body: JSON.stringify(payload) }),
+    deleteComment: (slug, id, token) => request(`/projects/${encodeURIComponent(slug)}/comments/${id}/`, { method: 'DELETE', headers: token ? { 'X-Comment-Token': token } : {} }),
     reportComment: (slug, id, payload) => request(`/projects/${encodeURIComponent(slug)}/comments/${id}/reports/`, { method: 'POST', headers: visitorHeaders(), body: JSON.stringify(payload) }),
     postReport: (slug, payload) => request(`/projects/${encodeURIComponent(slug)}/reports/`, { method: 'POST', headers: visitorHeaders(), body: JSON.stringify(payload) }),
     getSimilarProjects: slug => request(`/projects/${encodeURIComponent(slug)}/similar/`),
     getDeveloper: id => request(`/developers/${id}/`),
-    trackEvent: (slug, type) => request(`/projects/${encodeURIComponent(slug)}/events/`, { method: 'POST', headers: visitorHeaders(), body: JSON.stringify({ type }) }).catch(() => null),
+    trackEvent: async (slug, type) => {
+      if (!consentAccepted()) return null;
+      try { await trackVisitor(); return await request(`/projects/${encodeURIComponent(slug)}/events/`, { method: 'POST', headers: visitorHeaders(), body: JSON.stringify({ type }) }); } catch (_) { return null; }
+    },
   };
 })();

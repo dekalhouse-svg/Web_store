@@ -34,6 +34,7 @@
     document.getElementById('wsConsentAccept').addEventListener('click', () => {
       try {
         localStorage.setItem(KEY, JSON.stringify({version: VERSION, accepted_at: new Date().toISOString()}));
+        window.dispatchEvent(new CustomEvent('webstore:consent-accepted'));
         overlay.remove();
         document.documentElement.classList.remove('ws-consent-locked');
         document.body.classList.remove('ws-consent-locked');

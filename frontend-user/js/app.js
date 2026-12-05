@@ -77,3 +77,10 @@ function bindFav(b,p,container){b.addEventListener('click',async e=>{e.stopPropa
 function showProjectError(){const e=document.getElementById('empty');e.hidden=false;e.textContent='Impossible de charger les projets. Vérifiez votre connexion puis réessayez.'}
 function bindOffline(){const b=document.getElementById('offlineBanner');const u=()=>b.hidden=navigator.onLine;addEventListener('online',u);addEventListener('offline',u);u()}
 function bindInstall(){const b=document.getElementById('appActionBtn');if(!b)return;const standalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;const update=()=>{b.hidden=!standalone()&&!deferredInstallPrompt;b.textContent=standalone()?'Partager':'Installer'};addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredInstallPrompt=e;update()});addEventListener('appinstalled',()=>{deferredInstallPrompt=null;update()});b.addEventListener('click',async()=>{if(deferredInstallPrompt){deferredInstallPrompt.prompt();await deferredInstallPrompt.userChoice;deferredInstallPrompt=null;update()}else if(standalone()&&navigator.share){try{await navigator.share({title:document.title,url:location.href})}catch(_){}}});update()}
+
+
+// Le suivi et les recommandations ne démarrent qu'après l'acceptation explicite.
+window.addEventListener('webstore:consent-accepted', async () => {
+  try { await WebStoreAPI.trackVisitor(); } catch (_) {}
+  await Promise.allSettled([loadRecommendations(), loadSponsoredCampaign()]);
+});
