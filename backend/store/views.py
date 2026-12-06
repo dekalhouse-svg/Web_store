@@ -95,7 +95,11 @@ def auth_success(request, user, kind, payload):
     response.set_cookie(
         _auth_cookie_name(kind), raw,
         max_age=int((ADMIN_API_TOKEN_TTL if kind == "admin" else API_TOKEN_TTL).total_seconds()),
-        httponly=True, secure=not settings.DEBUG, samesite="Lax", path="/api/",
+        httponly=True,
+        # SameSite=None est requis : les frontends et l'API sont sur des domaines distincts.
+        secure=(not settings.DEBUG or _auth_cookie_samesite() == "None"),
+        samesite=_auth_cookie_samesite(),
+        path="/api/",
     )
     return response
 
@@ -1343,7 +1347,7 @@ def dev_logout(request):
             kind="dev",
         ).delete()
     response = HttpResponse(status=204)
-    response.delete_cookie(_auth_cookie_name("dev"), path="/api/", samesite="Lax")
+    response.delete_cookie(_auth_cookie_name("dev"), path="/api/", samesite=_auth_cookie_samesite())
     return response
 
 
@@ -2048,7 +2052,7 @@ def admin_logout(request):
             kind="admin",
         ).delete()
     response = HttpResponse(status=204)
-    response.delete_cookie(_auth_cookie_name("admin"), path="/api/", samesite="Lax")
+    response.delete_cookie(_auth_cookie_name("admin"), path="/api/", samesite=_auth_cookie_samesite())
     return response
 
 
