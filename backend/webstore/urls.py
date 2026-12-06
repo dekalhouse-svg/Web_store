@@ -68,6 +68,8 @@ urlpatterns = [
     path("api/admin/campaigns/<int:campaign_id>/", views.admin_sponsored_campaign_detail),
     path("api/dev/campaigns/", views.dev_sponsored_campaigns),
     path("api/admin/visitor-analytics/", views.admin_visitor_analytics),
+    path("api/admin/visits/overview/", views.admin_visits_overview),
+    path("api/admin/visits/results/", views.admin_visits_results),
     path("api/admin/category-relations/", views.admin_category_relations),
     path("api/admin/reports/", views.admin_reports),
     path("api/admin/developers/", views.admin_developers),
