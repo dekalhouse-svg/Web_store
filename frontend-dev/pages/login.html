@@ -20,6 +20,11 @@
 .password-toggle .password-eye-hide{display:none}
 .password-toggle[aria-pressed="true"] .password-eye-show{display:none}
 .password-toggle[aria-pressed="true"] .password-eye-hide{display:block}
+
+.google-auth-separator{display:flex;align-items:center;gap:12px;margin:20px 0 14px;color:#718078;font-size:13px}
+.google-auth-separator:before,.google-auth-separator:after{content:"";height:1px;flex:1;background:rgba(100,116,139,.25)}
+.google-signin-button{display:flex;justify-content:center;min-height:42px}
+.google-auth-message{font-size:13px;text-align:center;color:#b42318;margin:8px 0 0}
 </style>
 </head>
 <body>
@@ -46,6 +51,11 @@
       <button type="submit" class="btn" id="submitBtn">Se connecter</button>
     </form>
 
+
+    <div class="google-auth-separator" aria-hidden="true"><span>ou</span></div>
+    <div id="googleSignInButton" class="google-signin-button"></div>
+    <p id="googleAuthMessage" class="google-auth-message" role="status"></p>
+
     <p class="auth-links">
       <a href="forgot-password.html">Mot de passe oublié ?</a>
     </p>
@@ -60,6 +70,65 @@
 
 <script src="../js/config.js"></script>
 <script src="../js/api.js"></script>
+<script>
+(function () {
+  const message = document.getElementById("googleAuthMessage");
+  const target = document.getElementById("googleSignInButton");
+  const clientId = String(window.WEBSTORE_GOOGLE_CLIENT_ID || "").trim();
+  if (!target || !message) return;
+  if (!clientId) {
+    message.textContent = "Connexion Google indisponible pour le moment.";
+    return;
+  }
+  window.handleWebStoreGoogleCredential = async function (response) {
+    message.textContent = "";
+    target.style.pointerEvents = "none";
+    try {
+      const data = await WebStoreDevAPI.googleLogin(response.credential);
+      if (data?.suspended) {
+        sessionStorage.setItem("webstore_suspended_email", data.user?.email || "");
+        sessionStorage.setItem("webstore_suspension_reason", data.suspension_reason || "Aucun motif communiqué.");
+        sessionStorage.setItem("webstore_appeal_status", data.appeal_status || "AUCUNE");
+        sessionStorage.setItem("webstore_appeal_message", data.appeal_message || "");
+        window.location.href = "suspended.html";
+        return;
+      }
+      window.location.href = "dashboard.html";
+    } catch (error) {
+      message.textContent = error.message || "La connexion Google a échoué.";
+      target.style.pointerEvents = "";
+    }
+  };
+  const script = document.createElement("script");
+  script.src = "https://accounts.google.com/gsi/client";
+  script.async = true;
+  script.defer = true;
+  script.onload = function () {
+    if (!window.google?.accounts?.id) {
+      message.textContent = "Le service Google n'a pas pu être chargé.";
+      return;
+    }
+    google.accounts.id.initialize({
+      client_id: clientId,
+      callback: window.handleWebStoreGoogleCredential,
+      ux_mode: "popup",
+      auto_select: false
+    });
+    google.accounts.id.renderButton(target, {
+      type: "standard",
+      theme: "outline",
+      size: "large",
+      text: "continue_with",
+      shape: "rectangular",
+      logo_alignment: "left",
+      width: Math.min(360, target.parentElement?.clientWidth || 320)
+    });
+  };
+  script.onerror = function () { message.textContent = "Impossible de charger la connexion Google."; };
+  document.head.appendChild(script);
+})();
+</script>
+
 <script>
   document.getElementById("loginForm").addEventListener("submit", async (event) => {
     event.preventDefault();
