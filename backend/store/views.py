@@ -1635,6 +1635,8 @@ def dev_password_change(request):
 @require("dev")
 def dev_dashboard(request):
     u=request.api_user; qs=Project.objects.filter(developer=u)
+    # Enregistre l'ouverture effective de l'espace développeur.
+    UserLoginEvent.objects.create(user=u, kind="dev_visit")
     return ok({"published_count":qs.filter(status="PUBLIE").count(),"pending_count":qs.filter(status="EN_ATTENTE").count(),
                "total_views":Event.objects.filter(project__developer=u,type="view").count(),
                "unread_messages":Message.objects.filter(recipient=u,read=False).count(),
@@ -2583,6 +2585,134 @@ def admin_dashboard(request):
                "total_visit_clicks":Event.objects.filter(type="visit_click").count(),
                "total_installs":Event.objects.filter(type="install").count(),
                "pending_projects":[{"id":p.id,"name":p.name,"developer_name":p.developer.get_full_name() or p.developer.username} for p in pending[:10]]})
+
+
+
+def _visits_period_bounds(request):
+    """Période courante et période précédente de même durée."""
+    period = request.GET.get("period", "today").strip()
+    now = timezone.localtime()
+    day_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    if period == "today":
+        start, end = day_start, now
+        prev_start, prev_end = day_start - timedelta(days=1), day_start - timedelta(microseconds=1)
+    elif period == "week":
+        start, end = day_start - timedelta(days=now.weekday()), now
+        prev_start, prev_end = start - timedelta(days=7), start - timedelta(microseconds=1)
+    elif period == "month":
+        start, end = day_start.replace(day=1), now
+        prev_end = start - timedelta(microseconds=1)
+        prev_start = (start - timedelta(days=1)).replace(day=1)
+    elif period == "year":
+        start, end = day_start.replace(month=1, day=1), now
+        prev_start, prev_end = start.replace(year=start.year - 1), start - timedelta(microseconds=1)
+    elif period == "custom":
+        from django.utils.dateparse import parse_date
+        d1, d2 = parse_date(request.GET.get("start", "")), parse_date(request.GET.get("end", ""))
+        if not d1 or not d2 or d1 > d2:
+            return None
+        start = timezone.make_aware(datetime.combine(d1, datetime.min.time()))
+        end = timezone.make_aware(datetime.combine(d2, datetime.max.time()))
+        duration = end - start + timedelta(microseconds=1)
+        prev_end = start - timedelta(microseconds=1)
+        prev_start = prev_end - duration + timedelta(microseconds=1)
+    else:
+        return None
+    return start, end, prev_start, prev_end, period
+
+
+@admin_only
+def admin_visits_overview(request):
+    """Statistiques chiffrées de fréquentation, sans données personnelles."""
+    if request.method != "GET":
+        return err("Méthode non autorisée.", 405)
+    bounds = _visits_period_bounds(request)
+    if not bounds:
+        return err("Période invalide. Vérifiez les dates personnalisées.", 400)
+    start, end, prev_start, prev_end, period = bounds
+
+    def metrics(a, b):
+        visits = VisitorVisit.objects.filter(created_at__gte=a, created_at__lte=b)
+        dev_visits = UserLoginEvent.objects.filter(kind="dev_visit", created_at__gte=a, created_at__lte=b)
+        new_devs = DeveloperProfile.objects.filter(
+            email_verified=True, user__is_staff=False,
+            user__date_joined__gte=a, user__date_joined__lte=b
+        ).count()
+        return {
+            "visitors": visits.values("visitor_id").distinct().count(),
+            "new_visitors": Visitor.objects.filter(first_seen__gte=a, first_seen__lte=b).count(),
+            "dev_visits": dev_visits.count(),
+            "devs_opened": dev_visits.values("user_id").distinct().count(),
+            "new_devs": new_devs,
+            "registrations": new_devs,
+            "registered_total": DeveloperProfile.objects.filter(
+                email_verified=True, user__is_staff=False, user__date_joined__lte=b
+            ).count(),
+        }
+
+    current, previous = metrics(start, end), metrics(prev_start, prev_end)
+    comparison = {
+        key: (None if previous[key] == 0 else round((value - previous[key]) * 100 / previous[key], 1))
+        for key, value in current.items()
+    }
+    return ok({"period": period, "start": start.isoformat(), "end": end.isoformat(),
+               "current": current, "previous": previous, "comparison": comparison})
+
+
+@admin_only
+def admin_visits_results(request):
+    """Liste ouverte après clic sur une tuile de la section Visites."""
+    if request.method != "GET":
+        return err("Méthode non autorisée.", 405)
+    bounds = _visits_period_bounds(request)
+    if not bounds:
+        return err("Période invalide. Vérifiez les dates personnalisées.", 400)
+    start, end, _, _, period = bounds
+    kind = request.GET.get("kind", "")
+    if kind not in {"new_devs", "all_dev_visits", "all_registered_devs", "visitors", "new_visitors"}:
+        return err("Type de résultat invalide.", 400)
+    if kind == "new_devs":
+        qs = DeveloperProfile.objects.filter(
+            email_verified=True, user__is_staff=False,
+            user__date_joined__gte=start, user__date_joined__lte=end
+        ).select_related("user").order_by("-user__date_joined")
+        results = [{
+            "id": p.user_id, "name": p.user.get_full_name() or p.public_username or p.user.username,
+            "email": p.user.email, "created_at": p.user.date_joined.isoformat(),
+            "projects_count": p.user.projects.filter(status="PUBLIE").count(),
+        } for p in qs[:1000]]
+    elif kind == "all_registered_devs":
+        qs = DeveloperProfile.objects.filter(
+            email_verified=True, user__is_staff=False, user__date_joined__lte=end
+        ).select_related("user").order_by("user__username")
+        results = [{
+            "id": p.user_id, "name": p.user.get_full_name() or p.public_username or p.user.username,
+            "email": p.user.email, "created_at": p.user.date_joined.isoformat(),
+            "projects_count": p.user.projects.filter(status="PUBLIE").count(),
+        } for p in qs[:1000]]
+    elif kind == "all_dev_visits":
+        visited_ids = UserLoginEvent.objects.filter(
+            kind="dev_visit", created_at__gte=start, created_at__lte=end
+        ).values("user_id").distinct()
+        qs = DeveloperProfile.objects.filter(
+            email_verified=True, user__is_staff=False, user_id__in=visited_ids
+        ).select_related("user").order_by("user__username")
+        results = [{
+            "id": p.user_id, "name": p.user.get_full_name() or p.public_username or p.user.username,
+            "email": p.user.email, "created_at": p.user.date_joined.isoformat(),
+            "projects_count": p.user.projects.filter(status="PUBLIE").count(),
+        } for p in qs[:1000]]
+    else:
+        vqs = Visitor.objects.filter(visits__created_at__gte=start, visits__created_at__lte=end).distinct()
+        if kind == "new_visitors":
+            vqs = vqs.filter(first_seen__gte=start, first_seen__lte=end)
+        vqs = vqs.order_by("-last_seen")
+        results = [{
+            "visitor_id": v.visitor_id[:12] + "…",
+            "first_seen": v.first_seen.isoformat(), "last_seen": v.last_seen.isoformat(),
+            "visit_count": v.visit_count,
+        } for v in vqs[:1000]]
+    return ok({"kind": kind, "period": period, "count": len(results), "results": results})
 
 
 @admin_only
