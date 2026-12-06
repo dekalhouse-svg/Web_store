@@ -105,7 +105,7 @@ function isAuthenticated() {
     // Vue générale
     getDashboardStats: () => request("/admin/dashboard/"),
     getCategories: () => request("/categories/"),
-    getVisitorAnalytics: (period = "30") => request(`/admin/visitor-analytics/?period=${encodeURIComponent(period)}`),
+    getVisitorAnalytics: (period = "30", start = "", end = "") => request(`/admin/visitor-analytics/?period=${encodeURIComponent(period)}&start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`),
     getProjectAnalytics: (params = {}) => {
       const query = new URLSearchParams(params).toString();
       return request(`/admin/project-analytics/${query ? `?${query}` : ""}`);
