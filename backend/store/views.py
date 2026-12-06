@@ -84,6 +84,12 @@ ADMIN_API_TOKEN_TTL = timedelta(hours=12)
 def _auth_cookie_name(kind):
     return "webstore_admin_auth" if kind == "admin" else "webstore_dev_auth"
 
+
+def _auth_cookie_samesite():
+    """Retourne une valeur SameSite valide pour les cookies d'authentification."""
+    value = str(getattr(settings, "WS_AUTH_COOKIE_SAMESITE", "None") or "None").strip().capitalize()
+    return value if value in {"Lax", "Strict", "None"} else "None"
+
 def auth_success(request, user, kind, payload):
     """Émet un jeton HttpOnly pour les navigateurs récents, avec compatibilité Bearer."""
     raw = issue_token(user, kind, request)
