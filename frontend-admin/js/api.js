@@ -138,6 +138,16 @@ function isAuthenticated() {
     deleteMessage: (id) => request(`/admin/messages/${id}/`, { method: "DELETE" }),
     replyToMessage: (id, content) => request(`/admin/messages/${id}/reply/`, { method: "POST", body: JSON.stringify({ content }) }),
 
+    // Fréquentation générale
+    getVisitsOverview: (params = {}) => {
+      const query = new URLSearchParams(params).toString();
+      return request(`/admin/visits/overview/${query ? `?${query}` : ""}`);
+    },
+    getVisitsResults: (params = {}) => {
+      const query = new URLSearchParams(params).toString();
+      return request(`/admin/visits/results/${query ? `?${query}` : ""}`);
+    },
+
     // Campagnes publicitaires
     getSponsoredCampaigns: (status = "") => getAllPages(`/admin/campaigns/${status ? `?status=${encodeURIComponent(status)}` : ""}`),
     createSponsoredCampaign: (payload) => request("/admin/campaigns/", { method: "POST", body: JSON.stringify(payload) }),
