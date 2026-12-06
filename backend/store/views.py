@@ -1,6 +1,6 @@
 import hashlib, secrets, base64, re, json, hmac, uuid
 from html import escape as html_escape
-from datetime import timedelta
+from datetime import timedelta, datetime
 from urllib.request import Request, urlopen
 from urllib.parse import urljoin, urlparse, urlsplit, quote
 import socket, ipaddress, ssl, http.client, time
@@ -16,11 +16,11 @@ from django.core.exceptions import ValidationError
 from django.contrib.auth.models import User
 from django.conf import settings
 from django.db import transaction
-from django.db.models import Count, Q, Sum
+from django.db.models import Count, Q, Sum, F, Max
 from django.db.models.functions import TruncDate
 from django.utils import timezone
 from django.utils.text import slugify
-from .models import DeveloperProfile, Category, Project, Comment, Report, Event, AuthToken, Message, ModerationLog, Visitor, EmailCode, PendingDeveloperRegistration, Favorite, CommentReport, VisitorActivity, CategoryRelation, SponsoredCampaign, SponsoredCampaignEvent, LoginAttemptByIP, RateLimitBucket, LoginLockout, EmailSendQuota, AdminPasskey, AdminAuthChallenge, Notification, PushSubscription, AdminRole, AdminAuditLog
+from .models import DeveloperProfile, Category, Project, Comment, Report, Event, AuthToken, Message, ModerationLog, Visitor, EmailCode, PendingDeveloperRegistration, Favorite, CommentReport, VisitorActivity, CategoryRelation, SponsoredCampaign, SponsoredCampaignEvent, LoginAttemptByIP, RateLimitBucket, LoginLockout, EmailSendQuota, AdminPasskey, AdminAuthChallenge, Notification, PushSubscription, AdminRole, AdminAuditLog, UserLoginEvent, VisitorVisit
 from .telegram_security import notify_admin_login
 
 def json_body(request):
@@ -76,6 +76,9 @@ def valid_project_url(value):
 def issue_token(user, kind, request=None):
     raw = secrets.token_urlsafe(32)
     AuthToken.objects.create(key_hash=hash_token(raw), user=user, kind=kind)
+    now = timezone.now()
+    User.objects.filter(pk=user.pk).update(last_login=now)
+    UserLoginEvent.objects.create(user=user, kind=kind)
     return raw
 
 API_TOKEN_TTL = timedelta(days=30)
@@ -428,12 +431,13 @@ def visitor_track(request):
 
     new_token = None
     if visitor:
-        visitor.save(update_fields=["last_seen"])
+        Visitor.objects.filter(pk=visitor.pk).update(last_seen=timezone.now(), visit_count=F("visit_count") + 1)
     else:
         new_token = secrets.token_urlsafe(32)
         visitor_id = secrets.token_urlsafe(24)
         visitor = Visitor.objects.create(visitor_id=visitor_id, token_hash=hash_token(new_token))
 
+    VisitorVisit.objects.create(visitor=visitor)
     response = ok({"visitor_id": visitor.visitor_id, "new_visitor": bool(new_token)}, 201 if new_token else 200)
     response.set_cookie(
         "ws_visitor", new_token or raw_token,
@@ -2561,7 +2565,14 @@ def admin_comment_restore(request, comment_id):
 def admin_dashboard(request):
     qs=Project.objects.all()
     pending=qs.filter(status="EN_ATTENTE")
-    return ok({"developers_count":DeveloperProfile.objects.filter(email_verified=True, user__is_staff=False).count(),
+    now = timezone.now()
+    devs = DeveloperProfile.objects.filter(email_verified=True, user__is_staff=False)
+    return ok({"developers_count":devs.count(),
+               "developers_without_projects":devs.exclude(user__projects__status="PUBLIE").distinct().count(),
+               "developers_new_7d":devs.filter(user__date_joined__gte=now-timedelta(days=7)).count(),
+               "developers_active_7d":devs.filter(user__last_login__gte=now-timedelta(days=7)).count(),
+               "logins_today":UserLoginEvent.objects.filter(kind="dev", created_at__date=now.date()).count(),
+               "visitors_today":Visitor.objects.filter(last_seen__date=now.date()).count(),
                "suspended_developers_count":DeveloperProfile.objects.filter(status="SUSPENDU", email_verified=True, user__is_staff=False).count(),
                "visitors_count":Visitor.objects.count(),
                "published_count":qs.filter(status="PUBLIE").count(),
@@ -2582,7 +2593,24 @@ def admin_visitor_analytics(request):
 
     period = request.GET.get("period", "30").strip()
     now = timezone.now()
-    if period == "7":
+    if period == "today": since = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    elif period == "yesterday":
+        until = now.replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(microseconds=1)
+        since = until.replace(hour=0, minute=0, second=0, microsecond=0)
+    elif period == "week": since = (now - timedelta(days=now.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
+    elif period == "month": since = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    elif period == "year": since = now.replace(month=1, day=1, hour=0, minute=0, second=0, microsecond=0)
+    elif period == "custom":
+        try:
+            from django.utils.dateparse import parse_datetime, parse_date
+            d1, d2 = parse_date(request.GET.get("start", "")), parse_date(request.GET.get("end", ""))
+            if not d1 or not d2 or d1 > d2:
+                return err("Choisissez une période personnalisée valide.", 400)
+            since = timezone.make_aware(datetime.combine(d1, datetime.min.time()))
+            until = timezone.make_aware(datetime.combine(d2, datetime.max.time()))
+        except Exception:
+            return err("Dates personnalisées invalides.", 400)
+    elif period == "7":
         since = now - timedelta(days=7)
     elif period == "30":
         since = now - timedelta(days=30)
@@ -2593,9 +2621,10 @@ def admin_visitor_analytics(request):
 
     activities = VisitorActivity.objects.select_related("visitor", "project")
     visitors = Visitor.objects.all()
+    until = locals().get("until", now)
     if since:
-        activities = activities.filter(created_at__gte=since)
-        visitors = visitors.filter(last_seen__gte=since)
+        activities = activities.filter(created_at__gte=since, created_at__lte=until)
+        visitors = visitors.filter(last_seen__gte=since, last_seen__lte=until)
 
     total_activities = activities.count()
     searches = activities.filter(activity_type="search")
@@ -2620,6 +2649,17 @@ def admin_visitor_analytics(request):
         .annotate(total=Count("id"), visitors=Count("visitor", distinct=True))
         .order_by("-total", "project__name")[:20]
     )
+    recent_accounts = []
+    account_qs = DeveloperProfile.objects.filter(email_verified=True, user__is_staff=False).select_related("user").annotate(login_total=Count("user__login_events", distinct=True), last_activity=Max("user__api_tokens__last_used_at")).order_by("-last_activity", "-user__last_login")[:100]
+    for profile in account_qs:
+        recent_accounts.append({"id": profile.user_id, "name": profile.user.get_full_name() or profile.user.username,
+            "email": profile.user.email, "last_login": (profile.last_activity or profile.user.last_login).isoformat() if (profile.last_activity or profile.user.last_login) else None,
+            "login_count": profile.login_total, "created_at": profile.user.date_joined.isoformat()})
+    recent_visitors = [{"visitor_id": v.visitor_id[:10] + "…", "first_seen": v.first_seen.isoformat(),
+        "last_seen": v.last_seen.isoformat(), "visit_count": v.visit_count,
+        "visitor_type": ("Nouveau" if v.first_seen >= since else "Déjà connu") if since else ("Nouveau" if v.visit_count <= 1 else "Déjà connu")}
+        for v in visitors.order_by("-last_seen")[:100]]
+
     recent = []
     for item in activities.order_by("-created_at")[:150]:
         recent.append({
@@ -2638,6 +2678,14 @@ def admin_visitor_analytics(request):
     return ok({
         "period": period,
         "visitors_count": visitors.count(),
+        "visitor_visits_count": VisitorVisit.objects.filter(created_at__gte=since, created_at__lte=until).count() if since else VisitorVisit.objects.count(),
+        "new_visitors_count": visitors.filter(first_seen__gte=since, first_seen__lte=until).count() if since else Visitor.objects.count(),
+        "returning_visitors_count": visitors.filter(visit_count__gt=1).count(),
+        "registered_logins_count": UserLoginEvent.objects.filter(kind="dev", created_at__gte=since, created_at__lte=until).count() if since else UserLoginEvent.objects.filter(kind="dev").count(),
+        "registered_users_count": AuthToken.objects.filter(kind="dev", last_used_at__gte=since, last_used_at__lte=until).values("user_id").distinct().count() if since else AuthToken.objects.filter(kind="dev", last_used_at__isnull=False).values("user_id").distinct().count(),
+        "recent_accounts": recent_accounts,
+        "recent_visitors": recent_visitors,
+        "new_accounts_count": DeveloperProfile.objects.filter(email_verified=True, user__date_joined__gte=since, user__date_joined__lte=until).count() if since else DeveloperProfile.objects.filter(email_verified=True, user__is_staff=False).count(),
         "activities_count": total_activities,
         "searches_count": searches.count(),
         "zero_result_searches_count": searches.filter(results_count=0).count(),
@@ -2705,17 +2753,35 @@ def public_recommendations(request):
 
 @admin_only
 def admin_developers(request):
-    qs = DeveloperProfile.objects.select_related("user").filter(email_verified=True, user__is_staff=False)
+    qs = DeveloperProfile.objects.select_related("user").filter(email_verified=True, user__is_staff=False).annotate(last_activity=Max("user__api_tokens__last_used_at"))
     search = request.GET.get("search", "").strip()[:100]
     if search:
-        qs = qs.filter(Q(user__username__icontains=search) | Q(user__email__icontains=search) | Q(user__first_name__icontains=search))
+        qs = qs.filter(Q(user__username__icontains=search) | Q(user__email__icontains=search) | Q(user__first_name__icontains=search) | Q(user__last_name__icontains=search))
+    audience = request.GET.get("audience", "all")
+    now = timezone.now()
+    days = request.GET.get("days", "3")
+    if audience == "no_projects": qs = qs.annotate(project_count=Count("user__projects", filter=Q(user__projects__status="PUBLIE"))).filter(project_count=0)
+    elif audience == "published": qs = qs.annotate(project_count=Count("user__projects", filter=Q(user__projects__status="PUBLIE"))).filter(project_count__gt=0)
+    elif audience == "new":
+        try: qs = qs.filter(user__date_joined__gte=now-timedelta(days=max(1,min(int(days),3650))))
+        except (TypeError, ValueError): qs = qs.filter(user__date_joined__gte=now-timedelta(days=3))
+    elif audience == "inactive": qs = qs.exclude(Q(last_activity__gte=now-timedelta(days=30)) | Q(user__last_login__gte=now-timedelta(days=30)))
+    elif audience == "active": qs = qs.filter(Q(last_activity__gte=now-timedelta(days=7)) | Q(user__last_login__gte=now-timedelta(days=7)))
+    sort = request.GET.get("sort", "newest")
+    sort_map = {"az":"user__username", "za":"-user__username", "newest":"-user__date_joined", "oldest":"user__date_joined", "last_login":"-user__last_login", "least_login":"user__last_login", "projects":"-published_projects", "fewest_projects":"published_projects"}
+    qs = qs.annotate(published_projects=Count("user__projects", filter=Q(user__projects__status="PUBLIE"), distinct=True), login_count=Count("user__login_events", distinct=True))
+    if sort in {"active", "inactive"}:
+        qs = qs.order_by("-last_activity" if sort == "active" else "last_activity", "-user__last_login", "-user__date_joined")
+    else: qs = qs.order_by(sort_map.get(sort, "-user__date_joined"))
     start, size = bounded_page(request)
-    if start is None:
-        return err("Paramètres de pagination invalides.", 400)
-    rows = qs.order_by("-user__date_joined")[start:start + size]
+    if start is None: return err("Paramètres de pagination invalides.", 400)
+    rows = qs[start:start + size]
     return ok([{"id": p.user.id, "display_name": p.user.get_full_name() or p.user.username,
-                "username": p.public_username or p.user.username, "email": p.user.email,
-                "created_at": p.user.date_joined.isoformat(), "status": p.status} for p in rows])
+        "username": p.public_username or p.user.username, "email": p.user.email,
+        "created_at": p.user.date_joined.isoformat(), "status": p.status,
+        "published_projects": p.published_projects, "last_login": (p.last_activity or p.user.last_login).isoformat() if (p.last_activity or p.user.last_login) else None,
+        "login_count": p.login_count, "last_visit": (p.last_activity or p.user.last_login).isoformat() if (p.last_activity or p.user.last_login) else None,
+        "is_new": p.user.date_joined >= now-timedelta(days=7)} for p in rows])
 
 
 @admin_only
@@ -2998,7 +3064,17 @@ def admin_message_all_developers(request):
     content = str(b.get("content", "")).strip()
     if not subject or not content:
         return err("Sujet et contenu requis.")
-    recipients = User.objects.filter(developer_profile__isnull=False, is_active=True)
+    recipients = User.objects.filter(developer_profile__isnull=False, developer_profile__email_verified=True, is_active=True, is_staff=False)
+    audience = str(b.get("audience", "all"))
+    now = timezone.now()
+    if audience == "no_projects": recipients = recipients.annotate(pub_count=Count("projects", filter=Q(projects__status="PUBLIE"))).filter(pub_count=0)
+    elif audience == "published": recipients = recipients.annotate(pub_count=Count("projects", filter=Q(projects__status="PUBLIE"))).filter(pub_count__gt=0)
+    elif audience == "new":
+        try: days = max(1, min(int(b.get("days", 3)), 3650))
+        except (TypeError, ValueError): days = 3
+        recipients = recipients.filter(date_joined__gte=now-timedelta(days=days))
+    elif audience == "inactive": recipients = recipients.filter(Q(last_login__isnull=True) | Q(last_login__lt=now-timedelta(days=30)))
+    elif audience == "active": recipients = recipients.filter(last_login__gte=now-timedelta(days=7))
     if not recipients.exists():
         return err("Aucun développeur actif à contacter.", 404)
     recipient_list = list(recipients)

@@ -41,6 +41,7 @@ class DeveloperProfile(models.Model):
     code_created_at = models.DateTimeField(null=True, blank=True)
 
 class Visitor(models.Model):
+    visit_count = models.PositiveIntegerField(default=1)
     visitor_id = models.CharField(max_length=64, unique=True, db_index=True)
     # Seule l'empreinte SHA-256 du secret visiteur est conservée.
     token_hash = models.CharField(max_length=64, blank=True, default="", db_index=True)
@@ -52,6 +53,16 @@ class Visitor(models.Model):
             fields=["token_hash"], condition=~models.Q(token_hash=""),
             name="unique_nonempty_visitor_token_hash",
         )]
+
+class VisitorVisit(models.Model):
+    """Une visite enregistrée après consentement au suivi."""
+    visitor = models.ForeignKey(Visitor, on_delete=models.CASCADE, related_name="visits")
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [models.Index(fields=["visitor", "created_at"], name="ws_visit_visitor_created_idx")]
+
 
 class VisitorActivity(models.Model):
     TYPES = [("search", "search"), ("category", "category"), ("project_open", "project_open")]
@@ -148,6 +159,18 @@ class Event(models.Model):
 
     class Meta:
         indexes = [models.Index(fields=["project", "visitor", "type", "created_at"], name="store_event_visit_dedupe_idx")]
+
+
+class UserLoginEvent(models.Model):
+    """Historique des connexions réussies aux comptes enregistrés."""
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="login_events")
+    kind = models.CharField(max_length=20, db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [models.Index(fields=["user", "created_at"], name="ws_login_user_created_idx")]
+
 
 class AuthToken(models.Model):
     key_hash = models.CharField(max_length=64, unique=True)
