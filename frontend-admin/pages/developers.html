@@ -34,11 +34,13 @@
     <div class="page">
       <div class="card">
         <div class="card-header"><h2>Envoyer un message</h2></div>
-        <p>Envoyez le même message à tous les développeurs actifs en une seule action.</p>
+        <p>Choisissez précisément les développeurs qui recevront votre message.</p>
+        <div class="field"><label for="targetAudience">Destinataires</label><select id="targetAudience"><option value="all">Tous les développeurs</option><option value="no_projects">Aucun projet publié</option><option value="published">Au moins un projet publié</option><option value="new">Inscrits récemment</option><option value="inactive">Inactifs depuis 30 jours</option><option value="active">Actifs cette semaine</option></select></div>
+        <div class="field" id="targetDaysWrap" hidden><label for="targetDays">Inscrits depuis</label><select id="targetDays"><option value="1">1 jour</option><option value="3" selected>3 jours</option><option value="7">7 jours</option><option value="15">15 jours</option><option value="30">30 jours</option></select></div>
         <form id="broadcastForm">
           <div class="field"><label for="broadcastSubject">Sujet</label><input type="text" id="broadcastSubject" maxlength="200" required></div>
           <div class="field"><label for="broadcastContent">Message</label><textarea id="broadcastContent" rows="4" maxlength="10000" required></textarea></div>
-          <button type="submit" class="btn btn-inline">Envoyer à tous les développeurs</button>
+          <button type="submit" class="btn btn-inline">Envoyer le message ciblé</button>
           <p id="broadcastStatus" role="status" aria-live="polite"></p>
         </form>
       </div>
@@ -46,7 +48,7 @@
       <div class="card">
         <div class="card-header">
           <h2>Liste des développeurs</h2>
-          <input type="search" id="searchInput" class="search-input" placeholder="Rechercher par nom, username ou e-mail...">
+          <div style="display:flex;gap:8px;flex-wrap:wrap"><input type="search" id="searchInput" class="search-input" placeholder="Rechercher par nom, username ou e-mail..."><select id="sortSelect" aria-label="Trier les développeurs"><option value="newest">Plus récents</option><option value="oldest">Plus anciens</option><option value="az">A à Z</option><option value="za">Z à A</option><option value="active">Plus actifs</option><option value="inactive">Moins actifs</option><option value="projects">Plus de projets publiés</option><option value="fewest_projects">Moins de projets publiés</option></select></div>
         </div>
         <table>
           <thead>
@@ -56,6 +58,9 @@
               <th>Username</th>
               <th>E-mail</th>
               <th>Inscrit le</th>
+              <th>Projets publiés</th>
+              <th>Dernière connexion</th>
+              <th>Connexions</th>
               <th>Statut</th>
               <th></th>
             </tr>
@@ -84,12 +89,14 @@
     const content = document.getElementById("broadcastContent").value.trim();
     const status = document.getElementById("broadcastStatus");
     if (!subject || !content) return;
-    if (!confirm("Envoyer ce message à tous les développeurs actifs ?")) return;
+    const audience = document.getElementById("targetAudience").value;
+    const audienceLabel = document.getElementById("targetAudience").selectedOptions[0].textContent;
+    if (!confirm(`Envoyer ce message à : ${audienceLabel} ?`)) return;
     const button = event.currentTarget.querySelector('button[type="submit"]');
     button.disabled = true;
     status.textContent = "Envoi en cours…";
     try {
-      const result = await WebStoreAdminAPI.sendMessageToAllDevelopers({ subject, content });
+      const result = await WebStoreAdminAPI.sendMessageToAllDevelopers({ subject, content, audience, days: document.getElementById("targetDays").value });
       status.textContent = `Envoyé à ${result.sent_count} développeur(s) : ${result.notification_count ?? result.sent_count} notification(s) WEB STORE créée(s), ${result.email_sent_count ?? 0} e-mail(s) Gmail envoyé(s).`;
       form.reset();
     } catch (err) {
@@ -99,13 +106,13 @@
     }
   });
 
-  document.getElementById("searchInput").addEventListener("input", (e) => {
-    render(filterDevelopers(e.target.value));
-  });
+  document.getElementById("searchInput").addEventListener("input", (e) => render(filterDevelopers(e.target.value)));
+  document.getElementById("sortSelect").addEventListener("change", loadDevelopers);
+  document.getElementById("targetAudience").addEventListener("change", e => { document.getElementById("targetDaysWrap").hidden = e.target.value !== "new"; });
 
   async function loadDevelopers() {
     try {
-      developers = await WebStoreAdminAPI.getDevelopers();
+      developers = await WebStoreAdminAPI.getDevelopers({sort: document.getElementById("sortSelect").value});
       render(developers);
     } catch (err) {
       document.getElementById("emptyState").hidden = false;
@@ -118,9 +125,9 @@
     if (!v) return developers;
     return developers.filter(
       (d) =>
-        d.display_name.toLowerCase().includes(v) ||
-        d.username.toLowerCase().includes(v) ||
-        d.email.toLowerCase().includes(v)
+        String(d.display_name || "").toLowerCase().includes(v) ||
+        String(d.username || "").toLowerCase().includes(v) ||
+        String(d.email || "").toLowerCase().includes(v)
     );
   }
 
@@ -144,6 +151,9 @@
           <td>${escapeHtml(d.username)}</td>
           <td>${escapeHtml(d.email)}</td>
           <td>${new Date(d.created_at).toLocaleDateString("fr-FR")}</td>
+          <td><strong>${Number(d.published_projects || 0)}</strong></td>
+          <td>${d.last_login ? new Date(d.last_login).toLocaleString("fr-FR") : "Jamais"}</td>
+          <td>${Number(d.login_count || 0)}</td>
           <td><span class="status-pill status-${safeStatus(d.status)}">${escapeHtml(statusLabel(d.status))}</span></td>
           <td><a class="link-action" href="developer-detail.html?id=${d.id}">Voir la fiche</a></td>
         </tr>`

@@ -47,11 +47,15 @@
         <div class="analytics-toolbar">
           <div><h2 style="margin:0">Activité des visiteurs</h2><p class="section-note">Recherches, catégories consultées et projets ouverts enregistrés par WEB STORE.</p></div>
           <select id="periodSelect" aria-label="Période d'analyse">
-            <option value="7">7 derniers jours</option>
-            <option value="30" selected>30 derniers jours</option>
-            <option value="365">12 derniers mois</option>
+            <option value="today">Aujourd’hui</option>
+            <option value="yesterday">Hier</option>
+            <option value="week">Cette semaine</option>
+            <option value="month" selected>Ce mois</option>
+            <option value="year">Cette année</option>
             <option value="all">Depuis le début</option>
+            <option value="custom">Période personnalisée</option>
           </select>
+          <div id="customDates" hidden style="gap:8px;flex-wrap:wrap"><input type="date" id="dateStart" aria-label="Date de début"><input type="date" id="dateEnd" aria-label="Date de fin"><button class="btn btn-inline" id="applyDates" type="button">Appliquer</button></div>
         </div>
       </div>
       <div class="analytics-grid" id="summary">
@@ -61,6 +65,19 @@
         <div class="stat-card"><div class="value">—</div><div class="label">Recherches sans résultat</div></div>
         <div class="stat-card"><div class="value">—</div><div class="label">Catégories consultées</div></div>
         <div class="stat-card"><div class="value">—</div><div class="label">Ouvertures de projets</div></div>
+      </div>
+      <div class="card">
+        <div class="card-header"><h2>Connexions et fréquentation</h2></div>
+        <p class="section-note">Les connexions enregistrées sont comptabilisées à partir de l’activation de cet historique. Les visites anonymes nécessitent le consentement de suivi.</p>
+        <div class="analytics-grid" id="accountSummary"></div>
+      </div>
+      <div class="card">
+        <div class="card-header"><h2>Dernières connexions des développeurs</h2></div>
+        <div class="data-table-wrap" id="accountsTable"></div>
+      </div>
+      <div class="card">
+        <div class="card-header"><h2>Visiteurs : nouveaux et déjà connus</h2></div>
+        <div class="data-table-wrap" id="visitorsTable"></div>
       </div>
       <div class="card">
         <div class="card-header"><h2>Catégories les plus consultées</h2></div>
@@ -96,15 +113,19 @@ function table(headers, rows, empty) {
 }
 async function loadAnalytics() {
   $("loadError").textContent = "";
-  $("categoriesTable").innerHTML = $("searchesTable").innerHTML = $("projectsTable").innerHTML = $("recentTable").innerHTML = "Chargement…";
+  $("categoriesTable").innerHTML = $("searchesTable").innerHTML = $("projectsTable").innerHTML = $("recentTable").innerHTML = $("accountsTable").innerHTML = $("visitorsTable").innerHTML = "Chargement…";
   try {
-    const d = await WebStoreAdminAPI.getVisitorAnalytics($("periodSelect").value);
+    const d = await WebStoreAdminAPI.getVisitorAnalytics($("periodSelect").value, $("dateStart").value, $("dateEnd").value);
+    const accountCards = [[d.registered_logins_count,"Connexions de comptes enregistrés"],[d.registered_users_count,"Comptes enregistrés actifs"],[d.new_accounts_count,"Nouveaux comptes"],[d.visitors_count,"Visiteurs uniques sur la période"],[d.new_visitors_count,"Nouveaux visiteurs"],[d.returning_visitors_count,"Visiteurs déjà connus"],[d.visitor_visits_count,"Visites cumulées des visiteurs suivis"]];
+    $("accountSummary").innerHTML = accountCards.map(([v,l])=>`<div class="stat-card"><div class="value">${number(v)}</div><div class="label">${l}</div></div>`).join("");
     const cards = [
       [d.visitors_count,"Visiteurs actifs"],[d.activities_count,"Activités enregistrées"],
       [d.searches_count,"Recherches"],[d.zero_result_searches_count,"Recherches sans résultat"],
       [d.category_views_count,"Catégories consultées"],[d.project_opens_count,"Ouvertures de projets"]
     ];
     $("summary").innerHTML = cards.map(([v,l])=>`<div class="stat-card"><div class="value">${number(v)}</div><div class="label">${l}</div></div>`).join("");
+    $("accountsTable").innerHTML = table(["Développeur","E-mail","Dernière connexion","Connexions enregistrées"],(d.recent_accounts||[]).map(x=>`<tr><td>${esc(x.name)}</td><td>${esc(x.email||"—")}</td><td>${x.last_login?esc(new Date(x.last_login).toLocaleString("fr-FR")):"Jamais"}</td><td>${number(x.login_count)}</td></tr>`),"Aucune connexion de compte enregistrée.");
+    $("visitorsTable").innerHTML = table(["Visiteur","Type","Première visite","Dernière visite","Visites"],(d.recent_visitors||[]).map(x=>`<tr><td>${esc(x.visitor_id)}</td><td>${esc(x.visitor_type)}</td><td>${esc(new Date(x.first_seen).toLocaleString("fr-FR"))}</td><td>${esc(new Date(x.last_seen).toLocaleString("fr-FR"))}</td><td>${number(x.visit_count)}</td></tr>`),"Aucun visiteur suivi sur cette période.");
     $("categoriesTable").innerHTML = table(["Catégorie","Consultations","Visiteurs distincts"],(d.top_categories||[]).map(x=>`<tr><td>${esc(x.category)}</td><td>${number(x.total)}</td><td>${number(x.visitors)}</td></tr>`),"Aucune catégorie consultée sur cette période.");
     $("searchesTable").innerHTML = table(["Recherche","Nombre","Visiteurs distincts"],(d.top_searches||[]).map(x=>`<tr><td>${esc(x.search_query)}</td><td>${number(x.total)}</td><td>${number(x.visitors)}</td></tr>`),"Aucune recherche enregistrée sur cette période.");
     $("projectsTable").innerHTML = table(["Projet","Catégorie","Ouvertures","Visiteurs distincts"],(d.popular_projects||[]).map(x=>`<tr><td>${esc(x.project__name)}</td><td>${esc(x.category)}</td><td>${number(x.total)}</td><td>${number(x.visitors)}</td></tr>`),"Aucun projet ouvert sur cette période.");
@@ -115,10 +136,11 @@ async function loadAnalytics() {
     }),"Aucune activité enregistrée.");
   } catch (e) {
     $("loadError").textContent = "Impossible de charger les données : " + e.message;
-    $("categoriesTable").innerHTML = $("searchesTable").innerHTML = $("projectsTable").innerHTML = $("recentTable").innerHTML = "";
+    $("categoriesTable").innerHTML = $("searchesTable").innerHTML = $("projectsTable").innerHTML = $("recentTable").innerHTML = $("accountsTable").innerHTML = $("visitorsTable").innerHTML = "";
   }
 }
-$("periodSelect").addEventListener("change",loadAnalytics);
+$("periodSelect").addEventListener("change",()=>{ $("customDates").hidden = $("periodSelect").value !== "custom"; if($("periodSelect").value !== "custom") loadAnalytics(); });
+$("applyDates").addEventListener("click",loadAnalytics);
 loadAnalytics();
 </script>
 </body>

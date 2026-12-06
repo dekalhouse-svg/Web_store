@@ -138,9 +138,9 @@
         <h3>Rédiger un message</h3>
         <form id="composeForm">
           <div class="msg-form-grid">
-            <div class="msg-field"><label for="recipient">Destinataire</label><select id="recipient" required><option value="all">Tous les développeurs actifs</option></select></div>
+            <div class="msg-field"><label for="recipient">Destinataire</label><select id="recipient" required><option value="all">Tous les développeurs</option><option value="target_no_projects">Aucun projet publié</option><option value="target_published">Au moins un projet publié</option><option value="target_new">Inscrits récemment</option><option value="target_inactive">Inactifs depuis 30 jours</option><option value="target_active">Actifs cette semaine</option></select></div><div class="msg-field" id="recipientDaysWrap" hidden><label for="recipientDays">Inscrits depuis</label><select id="recipientDays"><option value="1">1 jour</option><option value="3" selected>3 jours</option><option value="7">7 jours</option><option value="15">15 jours</option><option value="30">30 jours</option></select></div>
             <div class="msg-field"><label for="composeSubject">Sujet</label><input id="composeSubject" maxlength="200" required placeholder="Sujet du message"></div>
-            <div class="msg-field full"><label for="composeContent">Message</label><textarea id="composeContent" maxlength="10000" required placeholder="Écrivez votre message..."></textarea><p class="msg-form-hint">Le message peut être envoyé à tous les développeurs actifs ou à une personne précise.</p></div>
+            <div class="msg-field full"><label for="composeContent">Message</label><textarea id="composeContent" maxlength="10000" required placeholder="Écrivez votre message..."></textarea><p class="msg-form-hint">Le message peut être envoyé à un groupe ciblé ou à un développeur précis.</p></div>
           </div>
           <div class="msg-form-actions"><button class="msg-primary" id="sendComposeBtn" type="submit">Envoyer le message</button><button class="msg-secondary" id="cancelComposeBtn" type="button">Annuler</button></div>
         </form>
@@ -230,6 +230,7 @@
       }
     } catch (_) { setStatus("La liste des développeurs n'a pas pu être chargée. Vous pouvez toujours consulter vos messages.", "error"); }
   }
+  $("recipient").addEventListener("change", () => { $("recipientDaysWrap").hidden = $("recipient").value !== "target_new"; });
   function selectBox(next) {
     box = next; selectedId = null;
     $("inboxTab").classList.toggle("active", box === "inbox"); $("sentTab").classList.toggle("active", box === "sent");
@@ -246,9 +247,11 @@
     if (!subject || !content) { setStatus("Le sujet et le contenu sont obligatoires.", "error"); return; }
     const btn = $("sendComposeBtn"); btn.disabled = true; text(btn, "Envoi en cours…");
     try {
-      if (recipient === "all") {
-        if (!window.confirm("Envoyer ce message à tous les développeurs actifs ?")) return;
-        await WebStoreAdminAPI.sendMessageToAllDevelopers({subject, content});
+      if (recipient === "all" || recipient.startsWith("target_")) {
+        const audience = recipient === "all" ? "all" : recipient.replace("target_", "");
+        const label = $("recipient").selectedOptions[0].textContent;
+        if (!window.confirm(`Envoyer ce message à : ${label} ?`)) return;
+        await WebStoreAdminAPI.sendMessageToAllDevelopers({subject, content, audience, days: $("recipientDays").value});
       } else {
         await WebStoreAdminAPI.sendMessageToDeveloper(recipient, {subject, content});
       }

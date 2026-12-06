@@ -86,7 +86,11 @@
   function renderStats(stats) {
     const row1 = [
       { value: stats.developers_count ?? 0, label: "Développeurs", href: "developers.html" },
-      { value: stats.visitors_count ?? 0, label: "utilisateurs enregistrés", href: "visitor-analytics.html" },
+      { value: stats.developers_without_projects ?? 0, label: "Sans projet publié", href: "developers.html" },
+      { value: stats.developers_new_7d ?? 0, label: "Nouveaux développeurs (7 jours)", href: "developers.html" },
+      { value: stats.developers_active_7d ?? 0, label: "Développeurs actifs (7 jours)", href: "developers.html" },
+      { value: stats.logins_today ?? 0, label: "Connexions aujourd’hui", href: "visitor-analytics.html" },
+      { value: stats.visitors_today ?? 0, label: "Visiteurs aujourd’hui", href: "visitor-analytics.html" },
       { value: stats.published_count ?? 0, label: "Projets publiés", href: "publications.html?status=PUBLIE" },
       { value: stats.pending_count ?? 0, label: "En attente de modération", href: "publications.html?status=EN_ATTENTE" },
       { value: stats.open_reports_count ?? 0, label: "Signalements ouverts", href: "reports.html" },
