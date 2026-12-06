@@ -28,6 +28,7 @@ urlpatterns = [
     path("api/dev/verify-email/", views.dev_verify_email),
     path("api/dev/resend-code/", views.dev_resend_code),
     path("api/dev/login/", views.dev_login),
+    path("api/dev/google-auth/", views.dev_google_auth),
     path("api/dev/suspension/appeal/", views.dev_suspension_appeal),
     path("api/dev/logout/", views.dev_logout),
     path("api/dev/password-reset/", views.dev_password_reset),
