@@ -80,6 +80,15 @@ const API_BASE_URL = (window.WEBSTORE_API_BASE_URL || "http://127.0.0.1:8000/api
     },
     resendVerificationCode: (email) =>
       request("/dev/resend-code/", { method: "POST", body: JSON.stringify({ email }) }),
+    googleLogin: async (credential) => {
+      const data = await request("/dev/google-auth/", {
+        method: "POST",
+        body: JSON.stringify({ credential }),
+      });
+      if (data?.user) setAuthenticated(true);
+      else if (data?.suspended) setAuthenticated(false);
+      return data;
+    },
     login: async (payload) => {
       const data = await request("/dev/login/", { method: "POST", body: JSON.stringify(payload) });
       if (data?.user) setAuthenticated(true);

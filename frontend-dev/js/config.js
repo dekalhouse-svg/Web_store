@@ -1,3 +1,4 @@
+window.WEBSTORE_GOOGLE_CLIENT_ID = window.WEBSTORE_GOOGLE_CLIENT_ID || "";
 window.WEBSTORE_API_BASE_URL = "https://web-store-back.onrender.com/api";
 
 // Bouton unique : installer l'espace développeur, puis le partager une fois installé.
