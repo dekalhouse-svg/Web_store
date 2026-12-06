@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Visites — WEB STORE Admin</title><meta name="theme-color" content="#0B0B0F">
+<link rel="manifest" href="../manifest.json"><link rel="icon" href="../icons/icon-192.png">
+<link rel="stylesheet" href="../css/style.css">
+<style>
+.visits-toolbar{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:18px}
+.visits-toolbar select,.visits-toolbar input{max-width:190px}
+.visits-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px}
+.visit-tile{display:block;text-decoration:none;color:inherit;cursor:pointer;transition:transform .15s,border-color .15s}
+.visit-tile:hover{transform:translateY(-2px);border-color:var(--color-primary,#16a34a)}
+.visit-tile .value{font-size:30px;font-weight:750;line-height:1.2;margin:7px 0}
+.visit-tile .label{font-size:13px;color:var(--color-muted)}
+.visit-change{font-size:12px;margin-top:10px;color:var(--color-muted)}
+.visit-change.up{color:#16a34a}.visit-change.down{color:#dc6b55}
+.visit-hint{font-size:12px;color:var(--color-muted);margin-top:16px}
+#customDates{display:none;gap:8px;align-items:center;flex-wrap:wrap}
+</style></head>
+<body><div class="app-shell">
+<aside class="sidebar" id="sidebar"><div class="sidebar-logo">WEB STORE<strong>ADMIN</strong></div>
+<nav class="sidebar-nav">
+<a href="dashboard.html">Vue générale</a><a href="project-analytics.html">Performances projets</a><a href="visits.html" class="active">Visites</a><a href="category-relations.html">Catégories voisines</a><a href="visitor-analytics.html">Données visiteurs</a><a href="developers.html">Développeurs</a><a href="publications.html">Publications</a><a href="messages.html" data-webstore-messages="admin">Messages</a><a href="profile.html">Profil</a>
+</nav><div class="sidebar-footer"><button class="sidebar-logout" id="logoutBtn">Se déconnecter</button></div></aside>
+<div class="content"><div class="topbar"><button class="menu-toggle" id="menuToggle">☰</button><div class="topbar-title">Visites</div><div></div></div>
+<main class="page">
+<div class="card">
+<div class="card-header"><h2>Fréquentation de Web Store</h2></div>
+<div class="visits-toolbar"><label for="period">Période</label><select id="period"><option value="today">Aujourd'hui</option><option value="week">Cette semaine</option><option value="month">Ce mois</option><option value="year">Cette année</option><option value="custom">Personnaliser</option></select>
+<div id="customDates"><input type="date" id="startDate" aria-label="Date de début"><input type="date" id="endDate" aria-label="Date de fin"><button class="btn btn-primary" id="applyDates">Appliquer</button></div></div>
+<div class="visits-grid" id="visitsGrid"><div class="empty-state">Chargement des statistiques…</div></div>
+<p class="visit-hint">Les pourcentages comparent la période choisie à la période précédente de même durée. Les tuiles ouvrent les listes correspondantes.</p>
+</div></main></div></div>
+<script src="../js/config.js"></script><script src="../js/api.js"></script><script src="../js/auth.js"></script>
+<script>
+const periodEl=document.getElementById('period'), custom=document.getElementById('customDates');
+periodEl.addEventListener('change',()=>{custom.style.display=periodEl.value==='custom'?'flex':'none';if(periodEl.value!=='custom')loadVisits();});
+document.getElementById('applyDates').addEventListener('click',loadVisits);
+function params(){const p={period:periodEl.value};if(p.period==='custom'){p.start=document.getElementById('startDate').value;p.end=document.getElementById('endDate').value;}return p;}
+function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function changeLabel(v){if(v===null||v===undefined)return 'Aucune donnée pour la période précédente';const sign=v>0?'+':'';return sign+v+' % par rapport à la période précédente';}
+function tile(key,label,kind,value,change,clickable=true){const href=clickable?'visit-results.html?kind='+encodeURIComponent(kind)+'&'+new URLSearchParams(params()).toString():'#';return `<a class="stat-card visit-tile ${clickable?'stat-card-link':''}" href="${href}"><div class="label">${label}</div><div class="value">${Number(value||0).toLocaleString('fr-FR')}</div><div class="visit-change ${change>0?'up':change<0?'down':''}">${esc(changeLabel(change))}</div></a>`;}
+async function loadVisits(){const grid=document.getElementById('visitsGrid');grid.innerHTML='<div class="empty-state">Chargement…</div>';try{const p=params();if(p.period==='custom'&&(!p.start||!p.end)){grid.innerHTML='<div class="empty-state">Choisissez les deux dates.</div>';return;}const data=await WebStoreAdminAPI.getVisitsOverview(p);const c=data.current||{},d=data.comparison||{};grid.innerHTML=[
+tile('visitors','Visiteurs uniques','visitors',c.visitors,d.visitors),
+tile('new_visitors','Nouveaux visiteurs','new_visitors',c.new_visitors,d.new_visitors),
+tile('devs_opened','Développeurs ayant ouvert Web Store Dev','all_dev_visits',c.devs_opened,d.devs_opened),
+tile('dev_visits','Ouvertures de Web Store Dev','all_dev_visits',c.dev_visits,d.dev_visits),
+tile('new_devs','Nouveaux développeurs','new_devs',c.new_devs,d.new_devs),
+tile('registered_total','Développeurs inscrits au total','all_registered_devs',c.registered_total,d.registered_total)
+].join('');}catch(e){grid.innerHTML='<div class="empty-state">'+esc(e.message||'Impossible de charger les statistiques.')+'</div>';}}
+loadVisits();
+</script></body></html>
