@@ -1357,6 +1357,85 @@ def dev_logout(request):
     return response
 
 
+
+
+@csrf_exempt
+def dev_google_auth(request):
+    """Connexion/inscription développeur via un jeton Google Identity Services vérifié côté serveur."""
+    if request.method != "POST":
+        return err("Méthode non autorisée.", 405)
+    if _rate_limited(request, "dev_google_auth_ip", 20, 300):
+        return err("Trop de tentatives. Réessayez plus tard.", 429)
+    client_id = str(getattr(settings, "GOOGLE_OAUTH_CLIENT_ID", "") or "").strip()
+    if not client_id:
+        return err("La connexion Google n'est pas encore configurée.", 503)
+    body = json_body(request)
+    credential = str(body.get("credential", "")).strip()
+    if not credential or len(credential) > 10000:
+        return err("Jeton Google manquant ou invalide.", 400)
+    try:
+        from google.oauth2 import id_token
+        from google.auth.transport import requests as google_requests
+        claims = id_token.verify_oauth2_token(
+            credential, google_requests.Request(), audience=client_id
+        )
+        if claims.get("iss") not in ("accounts.google.com", "https://accounts.google.com"):
+            raise ValueError("Invalid issuer")
+        email = str(claims.get("email", "")).strip().lower()
+        if not email or claims.get("email_verified") is not True:
+            return err("Google n'a pas confirmé cette adresse e-mail.", 401)
+        full_name = str(claims.get("name", "")).strip()[:150]
+    except Exception:
+        return err("Impossible de vérifier votre compte Google. Réessayez.", 401)
+
+    with transaction.atomic():
+        user = User.objects.select_for_update().filter(email__iexact=email).first()
+        if user:
+            if user.is_staff or not hasattr(user, "developer_profile"):
+                return err("Cette adresse est déjà associée à un autre type de compte Web Store.", 409)
+            profile = user.developer_profile
+            if not profile.email_verified:
+                profile.email_verified = True
+                profile.save(update_fields=["email_verified"])
+            if profile.status == "SUSPENDU":
+                return ok({
+                    "suspended": True,
+                    "suspension_reason": profile.suspension_reason or "Aucun motif communiqué.",
+                    "appeal_status": profile.appeal_status,
+                    "appeal_message": profile.appeal_message,
+                })
+            if not user.is_active:
+                return err("Compte non actif.", 403)
+        else:
+            parts = full_name.split(None, 1)
+            first_name = parts[0][:150] if parts else "Développeur"
+            last_name = parts[1][:150] if len(parts) > 1 else ""
+            user = User(
+                username=f"dev_{uuid.uuid4().hex}",
+                email=email,
+                first_name=first_name,
+                last_name=last_name,
+                is_active=True,
+            )
+            user.set_unusable_password()
+            user.save(force_insert=True)
+            public_name = full_name or email.split("@", 1)[0]
+            DeveloperProfile.objects.create(
+                user=user, public_username=public_name[:150],
+                email_verified=True, phone=""
+            )
+
+    return auth_success(request, user, "dev", {
+        "user": {
+            "id": user.id,
+            "username": user.developer_profile.public_username or user.username,
+            "email": user.email,
+            "full_name": user.get_full_name(),
+        },
+        "google": True,
+    })
+
+
 @csrf_exempt
 def dev_login(request):
     if request.method != "POST":
