@@ -9,9 +9,9 @@ FILE_UPLOAD_MAX_MEMORY_SIZE = 2 * 1024 * 1024
 WS_AUTH_COOKIE_SAMESITE = os.environ.get("WS_AUTH_COOKIE_SAMESITE", "None").strip().capitalize()
 if WS_AUTH_COOKIE_SAMESITE not in {"Lax", "Strict", "None"}:
     WS_AUTH_COOKIE_SAMESITE = "None"
-WS_VISITOR_COOKIE_SAMESITE = os.environ.get("WS_VISITOR_COOKIE_SAMESITE", "Lax").strip().capitalize()
+WS_VISITOR_COOKIE_SAMESITE = os.environ.get("WS_VISITOR_COOKIE_SAMESITE", "None").strip().capitalize()
 if WS_VISITOR_COOKIE_SAMESITE not in {"Lax", "Strict", "None"}:
-    WS_VISITOR_COOKIE_SAMESITE = "Lax"
+    WS_VISITOR_COOKIE_SAMESITE = "None"
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "").strip()
 if not SECRET_KEY:
     if DEBUG:
