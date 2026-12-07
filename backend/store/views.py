@@ -438,7 +438,7 @@ def visitor_track(request):
         visitor = Visitor.objects.create(visitor_id=visitor_id, token_hash=hash_token(new_token))
 
     VisitorVisit.objects.create(visitor=visitor)
-    response = ok({"visitor_id": visitor.visitor_id, "new_visitor": bool(new_token)}, 201 if new_token else 200)
+    response = ok({"new_visitor": bool(new_token)}, 201 if new_token else 200)
     response.set_cookie(
         "ws_visitor", new_token or raw_token,
         max_age=60 * 60 * 24 * 730,
