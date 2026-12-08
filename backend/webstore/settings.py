@@ -32,6 +32,7 @@ CORS_ALLOWED_ORIGINS = {
 # Les origines Render historiques restent compatibles avec les déploiements existants.
 CORS_ALLOWED_ORIGINS.update({
     "https://web-store.site",
+    "https://www.web-store.site",
     "https://dev.web-store.site",
     "https://web-store-74me.onrender.com",
     "https://web-store-dev.onrender.com",
@@ -50,10 +51,12 @@ INSTALLED_APPS = [
     "store",
 ]
 MIDDLEWARE = [
+    # CORS doit envelopper les autres middlewares pour ajouter les en-têtes
+    # même lorsque Django transforme une exception en réponse HTTP 500.
+    "store.middleware.CORSMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
-    "store.middleware.CORSMiddleware",
 ]
 ROOT_URLCONF = "webstore.urls"
 TEMPLATES = [{
