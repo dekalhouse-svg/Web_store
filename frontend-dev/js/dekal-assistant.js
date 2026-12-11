@@ -98,6 +98,6 @@
     finally{sendBtn.disabled=false;prompt.focus()}
   });
   prompt.addEventListener("input",()=>{prompt.style.height="auto";prompt.style.height=Math.min(prompt.scrollHeight,110)+"px"});
-  prompt.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();root.querySelector("#daForm").requestSubmit()}});
+  // Enter inserts a line break; the send button is the only send action.
   document.addEventListener("keydown",e=>{if(e.key==="Escape"&&panel.classList.contains("da-open"))close()});
 })();
