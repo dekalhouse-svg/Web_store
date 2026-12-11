@@ -77,10 +77,10 @@
   };
   const addMessage=(role,text,extra="")=>{const el=document.createElement("div");el.className="da-msg "+role+(extra?" "+extra:"");if(role==="assistant"&&!extra)el.innerHTML=renderMarkdown(text);else el.textContent=text;messages.appendChild(el);messages.scrollTop=messages.scrollHeight;return el};
   const welcome=()=>{if(!history.length)addMessage("assistant","Bonjour ! Je suis DEKAL IA, l’assistant intégré à WEB STORE. Comment puis-je vous aider ?")};
-  history.forEach(m=>addMessage(m.role,m.content));welcome();
+  history.forEach(m=>addMessage(m.role,m.content));welcome();if(location.pathname.endsWith("/dekal-ia.html")){panel.classList.add("da-open");toggle.setAttribute("aria-expanded","true")}
   const open=()=>{panel.classList.add("da-open");toggle.setAttribute("aria-expanded","true");prompt.focus()};
   const close=()=>{panel.classList.remove("da-open");toggle.setAttribute("aria-expanded","false")};
-  toggle.addEventListener("click",()=>panel.classList.contains("da-open")?close():open());
+  toggle.addEventListener("click",()=>{window.location.href=new URL("dekal-ia.html",location.href).href});
   root.querySelector("#daClose").addEventListener("click",close);
   root.querySelector("#daNew").addEventListener("click",()=>{history=[];persist();messages.replaceChildren();welcome();prompt.focus()});
   root.querySelector("#daForm").addEventListener("submit",async e=>{
