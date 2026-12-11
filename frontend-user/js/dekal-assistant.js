@@ -3,6 +3,7 @@
   if (window.__dekalAssistantLoaded) return;
   window.__dekalAssistantLoaded = true;
   const API = "https://dekal-ia.onrender.com/api/guest-chat";
+  const SITE_ROOT = new URL("../", document.currentScript.src);
   const KEY = "dekal_ia_webstore_chat_v1";
   const icon = (name) => {
     const paths = {
@@ -80,7 +81,7 @@
   history.forEach(m=>addMessage(m.role,m.content));welcome();if(location.pathname.endsWith("/dekal-ia.html")){panel.classList.add("da-open");toggle.setAttribute("aria-expanded","true")}
   const open=()=>{panel.classList.add("da-open");toggle.setAttribute("aria-expanded","true");prompt.focus()};
   const close=()=>{panel.classList.remove("da-open");toggle.setAttribute("aria-expanded","false")};
-  toggle.addEventListener("click",()=>{window.location.href=new URL("dekal-ia.html",location.href).href});
+  toggle.addEventListener("click",()=>{window.location.href=new URL("dekal-ia.html",SITE_ROOT).href});
   root.querySelector("#daClose").addEventListener("click",close);
   root.querySelector("#daNew").addEventListener("click",()=>{history=[];persist();messages.replaceChildren();welcome();prompt.focus()});
   root.querySelector("#daForm").addEventListener("submit",async e=>{
