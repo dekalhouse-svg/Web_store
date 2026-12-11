@@ -25,7 +25,7 @@
     .da-brand{display:flex;align-items:center;gap:10px;min-width:0}.da-mark{width:35px;height:35px;border-radius:11px;background:var(--da-green);color:#fff;display:grid;place-items:center;font-weight:800;font-size:13px}.da-title{font-size:14px;font-weight:750}.da-subtitle{font-size:11px;color:var(--da-muted);margin-top:2px}
     .da-head-actions{display:flex;gap:6px}.da-icon-btn{width:34px;height:34px;border:0;border-radius:9px;background:transparent;color:#46534b;display:grid;place-items:center;cursor:pointer}.da-icon-btn:hover{background:#f1f5f2}.da-icon-btn svg{width:19px;height:19px}
     .da-messages{flex:1;min-height:0;overflow:auto;padding:16px 13px;display:flex;flex-direction:column;gap:13px;background:#fbfcfb}
-    .da-msg{max-width:88%;font-size:13px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere;padding:10px 12px;border-radius:14px}
+    .da-msg{max-width:88%;font-size:13px;line-height:1.6;white-space:normal;overflow-wrap:anywhere;padding:10px 12px;border-radius:14px}.da-msg p{margin:0 0 8px}.da-msg p:last-child{margin-bottom:0}.da-msg strong{font-weight:750}.da-msg ul,.da-msg ol{margin:5px 0;padding-left:21px}.da-msg li{margin:3px 0}.da-msg code{font:12px ui-monospace,monospace;background:#f0f3f1;padding:2px 4px;border-radius:4px}.da-msg pre{white-space:pre-wrap;background:#f3f5f4;padding:9px;border-radius:8px;overflow:auto}.da-msg a{color:#08783a;text-decoration:underline}
     .da-msg.user{align-self:flex-end;background:#e8f3eb;border:1px solid #d9e9dd;border-bottom-right-radius:4px}
     .da-msg.assistant{align-self:flex-start;background:#fff;border:1px solid var(--da-line);border-bottom-left-radius:4px}
     .da-msg.error{align-self:center;max-width:100%;color:#a32929;background:#fff4f4;border:1px solid #f2dada}
@@ -56,7 +56,26 @@
   let history=[];
   try{const saved=JSON.parse(localStorage.getItem(KEY)||"[]");if(Array.isArray(saved))history=saved.filter(m=>m&&["user","assistant"].includes(m.role)&&typeof m.content==="string").slice(-20)}catch(_){}
   const persist=()=>{try{localStorage.setItem(KEY,JSON.stringify(history.slice(-20)))}catch(_){}};
-  const addMessage=(role,text,extra="")=>{const el=document.createElement("div");el.className="da-msg "+role+(extra?" "+extra:"");el.textContent=text;messages.appendChild(el);messages.scrollTop=messages.scrollHeight;return el};
+  const renderMarkdown = (source) => {
+    const esc = s => s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");
+    const inline = s => esc(s)
+      .replace(/`([^`]+)`/g,"<code>$1</code>")
+      .replace(/\*\*(.+?)\*\*/g,"<strong>$1</strong>")
+      .replace(/__(.+?)__/g,"<strong>$1</strong>")
+      .replace(/\*(?!\s)(.+?)(?<!\s)\*/g,"<em>$1</em>")
+      .replace(/_(?!\s)(.+?)(?<!\s)_/g,"<em>$1</em>")
+      .replace(/\[(.+?)\]\((https?:\/\/[^\s)]+)\)/g,'<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+    return source.split(/\n/).map(line => {
+      const t=line.trim();
+      if(!t)return "";
+      if(/^[-*•]\s+/.test(t))return "<div>• "+inline(t.replace(/^[-*•]\s+/,""))+"</div>";
+      if(/^\d+[.)]\s+/.test(t))return "<div>"+inline(t)+"</div>";
+      if(/^#{1,3}\s/.test(t))return "<p><strong>"+inline(t.replace(/^#{1,3}\s/,""))+"</strong></p>";
+      if(/^---+$/.test(t))return "<hr>";
+      return "<p>"+inline(t)+"</p>";
+    }).join("");
+  };
+  const addMessage=(role,text,extra="")=>{const el=document.createElement("div");el.className="da-msg "+role+(extra?" "+extra:"");if(role==="assistant"&&!extra)el.innerHTML=renderMarkdown(text);else el.textContent=text;messages.appendChild(el);messages.scrollTop=messages.scrollHeight;return el};
   const welcome=()=>{if(!history.length)addMessage("assistant","Bonjour ! Je suis DEKAL IA, l’assistant intégré à WEB STORE. Comment puis-je vous aider ?")};
   history.forEach(m=>addMessage(m.role,m.content));welcome();
   const open=()=>{panel.classList.add("da-open");toggle.setAttribute("aria-expanded","true");prompt.focus()};
