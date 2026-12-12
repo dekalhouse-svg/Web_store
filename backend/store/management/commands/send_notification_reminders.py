@@ -22,10 +22,13 @@ class Command(BaseCommand):
 
         for user in users.iterator():
             checked += 1
-            has_projects = Project.objects.filter(developer=user).exists()
+            has_published_projects = Project.objects.filter(
+                developer=user, status="PUBLIE"
+            ).exists()
 
-            # Rappel de création uniquement si le compte n'a encore aucun projet.
-            if not has_projects:
+            # Un brouillon ne remplace pas une publication : relancer tant
+            # qu'aucun projet n'est effectivement publié.
+            if not has_published_projects:
                 age_days = (now - user.date_joined).days
                 due = max((d for d in (2, 7, 14) if age_days >= d), default=None)
                 if due is not None:
@@ -33,7 +36,7 @@ class Command(BaseCommand):
                     key = f"no_project:{user.pk}:{anchor}:{due}"
                     if self._send_once(user, key, "no_project", due,
                         "Votre premier projet vous attend",
-                        "Vous n'avez pas encore publié de projet sur WEB STORE. Prenez quelques minutes pour présenter votre premier site ou PWA.",
+                        "Vous n'avez pas encore de projet publié sur WEB STORE. Même si vous avez un brouillon, pensez à finaliser et publier votre site ou votre PWA.",
                         "/pages/projects.html"):
                         sent += 1
 
