@@ -21,7 +21,6 @@ jobs:
         working-directory: backend
     env:
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
-      DJANGO_SECRET_KEY: ${{ secrets.DJANGO_SECRET_KEY }}
       DJANGO_DEBUG: "false"
       DJANGO_TIME_ZONE: Africa/Lubumbashi
       WEBPUSH_VAPID_PUBLIC_KEY: ${{ secrets.WEBPUSH_VAPID_PUBLIC_KEY }}
@@ -41,14 +40,13 @@ jobs:
       - name: Installer les dépendances
         run: pip install -r requirements.txt
 
+      - name: Générer une clé Django temporaire
+        run: echo "DJANGO_SECRET_KEY=$(python -c 'import secrets; print(secrets.token_urlsafe(48))')" >> "$GITHUB_ENV"
+
       - name: Vérifier la configuration
         run: |
           if [ -z "$DATABASE_URL" ]; then
-            echo "Erreur : le secret GitHub DATABASE_URL est absent."
-            exit 1
-          fi
-          if [ -z "$DJANGO_SECRET_KEY" ]; then
-            echo "Erreur : le secret GitHub DJANGO_SECRET_KEY est absent."
+            echo "Erreur : ajoutez le secret DATABASE_URL dans les secrets Actions du dépôt GitHub."
             exit 1
           fi
 
