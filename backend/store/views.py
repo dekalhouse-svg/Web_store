@@ -1145,6 +1145,7 @@ def dev_verify_email(request):
 
     # Nouveau flux : aucun User n'est créé avant validation du code.
     profile_status = "ACTIF"
+    new_account_created = False
     with transaction.atomic():
         pending = PendingDeveloperRegistration.objects.select_for_update().filter(email__iexact=email).first()
         if pending:
@@ -1173,6 +1174,7 @@ def dev_verify_email(request):
             user.save(force_insert=True)
             DeveloperProfile.objects.create(user=user, phone=pending.phone, public_username=pending.username, email_verified=True)
             pending.delete()
+            new_account_created = True
         else:
             # Compatibilité temporaire avec les inscriptions commencées avant cette mise à jour.
             user = User.objects.filter(email__iexact=email).first()
@@ -1192,9 +1194,12 @@ def dev_verify_email(request):
             profile.email_verified = True
             profile.verification_code = ""
             profile.save(update_fields=["email_verified", "verification_code"])
+            new_account_created = True
 
     if not user.is_active or profile_status != "ACTIF":
         return err("Votre compte n'est pas actif.", 403)
+    if new_account_created:
+        _send_developer_welcome(user)
     return auth_success(request, user, "dev", {
         "message": "E-mail vérifié.",
         "user": {"id": user.id, "username": user.developer_profile.public_username or user.username, "email": user.email,
@@ -1392,6 +1397,7 @@ def dev_google_auth(request):
     except Exception:
         return err("Impossible de vérifier votre compte Google. Réessayez.", 401)
 
+    new_account_created = False
     with transaction.atomic():
         user = User.objects.select_for_update().filter(email__iexact=email).first()
         if user:
@@ -1428,6 +1434,10 @@ def dev_google_auth(request):
                 user=user, public_username=public_name[:150],
                 email_verified=True, phone=""
             )
+            new_account_created = True
+
+    if new_account_created:
+        _send_developer_welcome(user)
 
     return auth_success(request, user, "dev", {
         "user": {
@@ -3051,6 +3061,47 @@ def _create_notification(recipient, title, body="", category="system", target_ur
         for subscription in PushSubscription.objects.filter(user=recipient).iterator():
             _send_web_push(subscription, notification)
     return notification
+
+
+def _send_developer_welcome(user):
+    """Envoie une bienvenue persistante et un e-mail après une première inscription."""
+    title = "Bienvenue sur WEB STORE !"
+    body = (
+        "Votre espace développeur est prêt. Présentez votre premier site ou PWA, "
+        "suivez vos publications et échangez avec l'équipe WEB STORE."
+    )
+    try:
+        _create_notification(
+            user, title, body, category="activity",
+            target_url="/pages/dashboard.html",
+        )
+    except Exception:
+        # Une panne de notification ne doit jamais bloquer la première connexion.
+        pass
+
+    if user.email:
+        text_content = (
+            "Bienvenue sur WEB STORE !\n\n"
+            "Votre espace développeur est prêt. Présentez votre premier site ou PWA, "
+            "suivez vos publications et échangez avec l'équipe WEB STORE.\n\n"
+            "L'équipe WEB STORE — by DEKAL HOUSE"
+        )
+        html_content = (
+            '<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;'
+            'padding:24px;color:#17221b">'
+            '<h2 style="color:#16A34A">WEB STORE</h2>'
+            '<p>Bienvenue sur WEB STORE !</p>'
+            '<p>Votre espace développeur est prêt. Présentez votre premier site ou PWA, '
+            'suivez vos publications et échangez avec l’équipe WEB STORE.</p>'
+            '<p>L’équipe WEB STORE — by DEKAL HOUSE</p></div>'
+        )
+        try:
+            send_transactional_email(
+                user.email, title, text_content, html_content
+            )
+        except Exception:
+            # L'e-mail est secondaire : la connexion reste disponible.
+            pass
 
 
 @csrf_exempt
