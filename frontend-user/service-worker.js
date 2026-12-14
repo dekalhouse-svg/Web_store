@@ -1,4 +1,4 @@
-const CACHE_NAME = "webstore-user-v2.0";
+const CACHE_NAME = "webstore-user-v2.1";
 const APP_SHELL = ["./", "./index.html", "./animation.html", "./offline.html", "./css/style.css", "./js/app.js", "./js/config.js", "./js/api.js", "./js/theme.js", "./js/consent-gate.js", "./pages/project.html", "./pages/categories.html", "./pages/contact.html", "./pages/conditions.html", "./pages/confidentialite.html", "./pages/cookies.html", "./pages/developer.html", "./manifest.json", "./icons/icon-192.png", "./icons/icon-512.png"];
 self.addEventListener("install", event => { event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(APP_SHELL)).catch(() => {})); self.skipWaiting(); });
 self.addEventListener("activate", event => { event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key.startsWith("webstore-user-") && key !== CACHE_NAME).map(key => caches.delete(key)))).then(() => self.clients.claim())); });
@@ -10,7 +10,7 @@ self.addEventListener("fetch", event => {
     event.respondWith((async () => { const cache = await caches.open(CACHE_NAME); const cached = await cache.match(req); const update = refresh(req, cache); if (cached) { event.waitUntil(update); return cached; } return (await update) || Response.error(); })()); return;
   }
   if (req.mode === "navigate" || req.destination === "document") {
-    event.respondWith((async () => { const cache = await caches.open(CACHE_NAME); const cached = await cache.match(req); const update = refresh(req, cache); if (cached) { event.waitUntil(update); return cached; } const fresh = await update; if (fresh) return fresh; return (await cache.match("./offline.html")) || new Response("Vous êtes hors ligne.", { headers: { "Content-Type": "text/plain; charset=utf-8" } }); })()); return;
+    event.respondWith((async () => { const cache = await caches.open(CACHE_NAME); const cached = await cache.match(req, { ignoreSearch: true }); const update = refresh(req, cache); if (cached) { event.waitUntil(update); return cached; } const fresh = await update; if (fresh) return fresh; return (await cache.match("./offline.html")) || new Response("Vous êtes hors ligne.", { headers: { "Content-Type": "text/plain; charset=utf-8" } }); })()); return;
   }
   event.respondWith((async () => { const cache = await caches.open(CACHE_NAME); const cached = await cache.match(req); const update = refresh(req, cache); if (cached) { event.waitUntil(update); return cached; } return (await update) || Response.error(); })());
 });
