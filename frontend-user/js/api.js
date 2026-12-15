@@ -30,6 +30,12 @@
   async function cachedPublicGet(key, fetcher) {
     const cached = readPublicCache(key);
     if (cached) {
+      const savedAt = Number(cached.savedAt || 0);
+      const isExpired = !savedAt || (Date.now() - savedAt) >= PUBLIC_CACHE_TTL;
+      // Cache valide : ne sollicite pas l'API à chaque ouverture de page.
+      if (!isExpired) return cached.value;
+      // Cache expiré : sert immédiatement l'ancienne valeur et ne lance
+      // qu'un seul rafraîchissement en arrière-plan pour cette clé.
       if (!refreshJobs.has(key)) {
         const job = Promise.resolve().then(fetcher).then(value => {
           writePublicCache(key, value);
@@ -40,7 +46,9 @@
       }
       return cached.value;
     }
-    const value = await fetcher(); writePublicCache(key, value); return value;
+    const value = await fetcher();
+    writePublicCache(key, value);
+    return value;
   }
   const CONSENT_KEY = 'webstore_terms_acceptance';
   const CONSENT_VERSION = '2026-11-13-v2';

@@ -6,3 +6,4 @@ webauthn==2.7.0
 pywebpush==2.3.0
 Pillow==12.3.0
 google-auth==2.47.0
+boto3>=1.35,<2.0

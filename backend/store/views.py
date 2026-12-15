@@ -6,7 +6,7 @@ from urllib.parse import urljoin, urlparse, urlsplit, quote
 import socket, ipaddress, ssl, http.client, time
 from urllib.request import Request, urlopen
 from functools import wraps
-from django.http import JsonResponse, HttpResponse
+from django.http import JsonResponse, HttpResponse, HttpResponseRedirect
 from django.views.decorators.csrf import csrf_exempt
 from django.contrib.auth import authenticate
 from django.contrib.auth.password_validation import validate_password
@@ -22,6 +22,7 @@ from django.utils import timezone
 from django.utils.text import slugify
 from .models import DeveloperProfile, Category, Project, Comment, Report, Event, AuthToken, Message, ModerationLog, Visitor, EmailCode, PendingDeveloperRegistration, Favorite, CommentReport, VisitorActivity, CategoryRelation, SponsoredCampaign, SponsoredCampaignEvent, LoginAttemptByIP, RateLimitBucket, LoginLockout, EmailSendQuota, AdminPasskey, AdminAuthChallenge, Notification, PushSubscription, AdminRole, AdminAuditLog, UserLoginEvent, VisitorVisit
 from .telegram_security import notify_admin_login
+from .object_storage import api_asset_value, is_r2_reference, store_image_data
 
 def json_body(request):
     """Parse un JSON objet uniquement; les tableaux/scalaires et corps invalides sont rejetés."""
@@ -400,7 +401,7 @@ def project_public(p, include_icon_data=True):
             "favorites_count":getattr(p, "favorites_count", None) if getattr(p, "favorites_count", None) is not None else p.favorites.count(),
             "created_at":p.created_at.isoformat()}
     if include_icon_data:
-        data["icon_data"] = p.icon_data
+        data["icon_data"] = api_asset_value(p.icon_data)
     return data
 
 def project_detail_public(p):
@@ -527,7 +528,10 @@ def categories(request):
     return ok(cats)
 
 def project_list_public(p):
-    """Payload léger pour la liste publique : les octets d'icône sont servis séparément."""
+    """Payload léger : les octets d'icône restent dans R2 ou sont servis séparément."""
+    has_icon = getattr(p, "has_icon", None)
+    if has_icon is None:
+        has_icon = bool(p.icon_data)
     return {
         "id": p.id,
         "name": p.name,
@@ -540,7 +544,7 @@ def project_list_public(p):
         "tags": p.tags,
         "status": p.status,
         "featured": p.featured,
-        "icon_url": f"/projects/{p.slug}/icon/" if p.icon_data else "",
+        "icon_url": f"/projects/{p.slug}/icon/" if has_icon else "",
         "pwa_verified": p.pwa_verified,
         "developer_id": p.developer_id,
         "developer_name": p.developer.get_full_name() or p.developer.username,
@@ -554,7 +558,7 @@ def public_projects(request):
     # Ne charge pas les données Base64 des icônes dans la réponse du catalogue.
     qs=(Project.objects.filter(status__in=["EN_ATTENTE", "PUBLIE"])
         .select_related("developer").defer("icon_data")
-        .annotate(favorites_count=Count("favorites", distinct=True)))
+        .annotate(favorites_count=Count("favorites", distinct=True), has_icon=~Q(icon_data="")))
     search=request.GET.get("search","").strip()
     category=request.GET.get("category","").strip()
     if search: qs=qs.filter(Q(name__icontains=search)|Q(description__icontains=search)|Q(tags__icontains=search))
@@ -577,6 +581,11 @@ def public_project_icon(request, slug):
     ).first()
     if not p or not p.icon_data:
         return err("Icône introuvable.", 404)
+    if is_r2_reference(p.icon_data):
+        try:
+            return HttpResponseRedirect(api_asset_value(p.icon_data))
+        except Exception:
+            return err("Image temporairement indisponible.", 503)
     try:
         header, separator, encoded = p.icon_data.partition(",")
         if not separator or not header.startswith("data:image/"):
@@ -606,13 +615,13 @@ def public_similar_projects(request, slug):
     if not project: return err("Projet introuvable.", 404)
     qs = (Project.objects.filter(status__in=["EN_ATTENTE", "PUBLIE"]).exclude(pk=project.pk)
           .select_related("developer").defer("icon_data")
-          .annotate(favorites_count=Count("favorites", distinct=True)))
+          .annotate(favorites_count=Count("favorites", distinct=True), has_icon=~Q(icon_data="")))
     if project.category: qs = qs.filter(category__iexact=project.category)
     items = list(qs.order_by("-featured", "-created_at")[:8])
     if len(items) < 4:
         extra = (Project.objects.filter(status__in=["EN_ATTENTE", "PUBLIE"]).exclude(pk=project.pk)
                  .exclude(pk__in=[p.pk for p in items]).select_related("developer").defer("icon_data")
-                 .annotate(favorites_count=Count("favorites", distinct=True))
+                 .annotate(favorites_count=Count("favorites", distinct=True), has_icon=~Q(icon_data=""))
                  .order_by("-featured", "-created_at")[:4-len(items)])
         items.extend(extra)
     return ok([project_list_public(p) for p in items])
@@ -624,7 +633,7 @@ def public_developer(request, developer_id):
     if not user: return err("Développeur introuvable.", 404)
     projects = (Project.objects.filter(developer=user, status__in=["EN_ATTENTE", "PUBLIE"])
                 .select_related("developer").defer("icon_data")
-                .annotate(favorites_count=Count("favorites", distinct=True)).order_by("-created_at"))
+                .annotate(favorites_count=Count("favorites", distinct=True), has_icon=~Q(icon_data="")).order_by("-created_at"))
     return ok({"id": user.pk, "name": user.get_full_name() or user.username, "projects_count": projects.count(), "projects": [project_list_public(p) for p in projects[:30]]})
 
 @csrf_exempt
@@ -1596,13 +1605,18 @@ def dev_me(request):
             return err("Nom ou téléphone trop long.", 400)
         avatar_data = body.get("avatar_data", p.avatar_data)
         if avatar_data != p.avatar_data:
-            if avatar_data:
+            if is_r2_reference(p.avatar_data) and isinstance(avatar_data, str) and avatar_data.startswith("https://"):
+                avatar_data = p.avatar_data
+            elif avatar_data:
                 try:
                     avatar_data = validate_icon_data(avatar_data)
+                    if len(avatar_data) > 420000:
+                        return err("La photo de profil est trop volumineuse. Réduisez sa taille.", 400)
+                    avatar_data = store_image_data(avatar_data, "developer-avatars")
                 except ValueError as exc:
                     return err(str(exc), 400)
-                if len(avatar_data) > 420000:
-                    return err("La photo de profil est trop volumineuse. Réduisez sa taille.", 400)
+                except Exception:
+                    return err("Impossible d'enregistrer la photo de profil dans le stockage distant. Réessayez.", 503)
             else:
                 avatar_data = ""
         parts = full_name.split(" ", 1)
@@ -1615,7 +1629,7 @@ def dev_me(request):
     elif request.method != "GET":
         return err("Méthode non autorisée.", 405)
     return ok({"id":u.id,"full_name":u.get_full_name(),"username":u.developer_profile.public_username or u.username,"email":u.email,
-               "phone":p.phone,"avatar_data":p.avatar_data,"status":p.status,"email_verified":p.email_verified})
+               "phone":p.phone,"avatar_data":api_asset_value(p.avatar_data),"status":p.status,"email_verified":p.email_verified})
 
 
 @require("dev")
@@ -1775,8 +1789,11 @@ def create_dev_project(u, b):
         return err("Type de projet invalide.")
     try:
         icon_data = validate_icon_data(b.get("icon_data", ""), max_size=5 * 1024 * 1024)
+        icon_data = store_image_data(icon_data, "project-icons")
     except ValueError as exc:
         return err(str(exc))
+    except Exception:
+        return err("Impossible d'enregistrer l'icône dans le stockage distant. Réessayez.", 503)
     pwa_verified = verify_pwa_url(url) if project_type == "PWA" else False
     p = Project.objects.create(
         developer=u, name=name, slug=unique_slug(name), description=description,
@@ -1811,10 +1828,17 @@ def dev_project_detail(request, project_id):
         if not isinstance(project_type, str) or project_type not in {"WEB", "PWA"}:
             return err("Type de projet invalide.")
         if "icon_data" in b:
-            try:
-                new_icon = validate_icon_data(b.get("icon_data", ""), max_size=5 * 1024 * 1024)
-            except ValueError as exc:
-                return err(str(exc))
+            incoming_icon = b.get("icon_data", "")
+            if is_r2_reference(p.icon_data) and isinstance(incoming_icon, str) and incoming_icon.startswith("https://"):
+                new_icon = p.icon_data
+            else:
+                try:
+                    new_icon = validate_icon_data(incoming_icon, max_size=5 * 1024 * 1024)
+                    new_icon = store_image_data(new_icon, "project-icons")
+                except ValueError as exc:
+                    return err(str(exc))
+                except Exception:
+                    return err("Impossible d'enregistrer l'icône dans le stockage distant. Réessayez.", 503)
             if new_icon:
                 p.icon_data = new_icon
         p.name, p.description, p.url = name, description, url
@@ -2884,7 +2908,7 @@ def public_recommendations(request):
     categories = preferred + [x for x in related if x not in preferred]
     qs = (Project.objects.filter(status="PUBLIE", category__in=categories)
           .select_related("developer").defer("icon_data")
-          .annotate(favorites_count=Count("favorites", distinct=True)))
+          .annotate(favorites_count=Count("favorites", distinct=True), has_icon=~Q(icon_data="")))
     seen_ids = list(VisitorActivity.objects.filter(visitor=visitor, activity_type="project_open", project__isnull=False)
                     .values_list("project_id", flat=True).distinct())
     qs = qs.exclude(id__in=seen_ids).order_by("-featured", "-created_at")
@@ -3509,7 +3533,7 @@ def _campaign_payload(campaign):
         "status": campaign.status, "payment_status": campaign.payment_status,
         "starts_at": campaign.starts_at.isoformat() if campaign.starts_at else None,
         "ends_at": campaign.ends_at.isoformat() if campaign.ends_at else None,
-        "image_url": campaign.image_url, "image_data": campaign.image_data, "admin_note": campaign.admin_note,
+        "image_url": campaign.image_url, "image_data": api_asset_value(campaign.image_data), "admin_note": campaign.admin_note,
         "created_at": campaign.created_at.isoformat(),
         "impressions": counts["impressions"] or 0, "clicks": counts["clicks"] or 0,
     }
@@ -3569,8 +3593,11 @@ def admin_sponsored_campaigns(request):
     title = str(b.get("title") or project.name).strip()[:160]
     cats = b.get("target_categories", [])
     if not isinstance(cats, list) or any(not isinstance(x, str) for x in cats): return err("Catégories invalides.")
-    try: image_data = _validate_campaign_image(b.get("image_data", ""))
+    try:
+        image_data = _validate_campaign_image(b.get("image_data", ""))
+        image_data = store_image_data(image_data, "campaign-images")
     except ValueError as exc: return err(str(exc))
+    except Exception: return err("Impossible d'enregistrer l'image de campagne dans le stockage distant. Réessayez.", 503)
     campaign = SponsoredCampaign.objects.create(project=project, title=title or project.name,
         target_categories=list(dict.fromkeys(x.strip()[:100] for x in cats if x.strip()))[:30],
         image_data=image_data, status="BROUILLON", payment_status="NON_PAYE")
@@ -3631,8 +3658,14 @@ def admin_sponsored_campaign_detail(request, campaign_id):
         campaign.project = project
     if "image_url" in b: campaign.image_url = str(b["image_url"] or "").strip()[:1000]
     if "image_data" in b:
-        try: campaign.image_data = _validate_campaign_image(b.get("image_data", ""))
-        except ValueError as exc: return err(str(exc))
+        incoming_image = b.get("image_data", "")
+        if is_r2_reference(campaign.image_data) and isinstance(incoming_image, str) and incoming_image.startswith("https://"):
+            campaign.image_data = campaign.image_data
+        else:
+            try:
+                campaign.image_data = store_image_data(_validate_campaign_image(incoming_image), "campaign-images")
+            except ValueError as exc: return err(str(exc))
+            except Exception: return err("Impossible d'enregistrer l'image de campagne dans le stockage distant. Réessayez.", 503)
     if "admin_note" in b: campaign.admin_note = str(b["admin_note"] or "")[:5000]
     if "target_categories" in b:
         cats = b["target_categories"]
@@ -3682,7 +3715,7 @@ def public_sponsored_campaign(request):
         "id": campaign.id,
         "title": campaign.title,
         "image_url": campaign.image_url,
-        "image_data": campaign.image_data,
+        "image_data": api_asset_value(campaign.image_data),
         "ends_at": campaign.ends_at.isoformat() if campaign.ends_at else None,
         "project": project_list_public(campaign.project),
     } for campaign in eligible])
