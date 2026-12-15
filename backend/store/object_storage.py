@@ -69,13 +69,17 @@ def store_image_data(value, folder):
     if not raw:
         raise ValueError("Image vide.")
     key = f"{folder.strip('/')}/{uuid.uuid4().hex}.{extension}"
-    _client().put_object(
-        Bucket=os.environ["R2_BUCKET_NAME"].strip(),
+    client = _client()
+    bucket = os.environ["R2_BUCKET_NAME"].strip()
+    client.put_object(
+        Bucket=bucket,
         Key=key,
         Body=raw,
         ContentType=mime,
         CacheControl="public, max-age=31536000, immutable",
     )
+    # Vérifie que l'objet est bien présent avant d'enregistrer sa référence en base.
+    client.head_object(Bucket=bucket, Key=key)
     return _MARKER + key
 
 
