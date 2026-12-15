@@ -528,7 +528,10 @@ def categories(request):
     return ok(cats)
 
 def project_list_public(p):
-    """Payload léger pour la liste publique : les octets d'icône sont servis séparément."""
+    """Payload léger : les octets d'icône restent dans R2 ou sont servis séparément."""
+    has_icon = getattr(p, "has_icon", None)
+    if has_icon is None:
+        has_icon = bool(p.icon_data)
     return {
         "id": p.id,
         "name": p.name,
@@ -541,7 +544,7 @@ def project_list_public(p):
         "tags": p.tags,
         "status": p.status,
         "featured": p.featured,
-        "icon_url": api_asset_url(p.icon_data, f"/projects/{p.slug}/icon/" if p.icon_data else ""),
+        "icon_url": f"/projects/{p.slug}/icon/" if has_icon else "",
         "pwa_verified": p.pwa_verified,
         "developer_id": p.developer_id,
         "developer_name": p.developer.get_full_name() or p.developer.username,
@@ -555,7 +558,7 @@ def public_projects(request):
     # Ne charge pas les données Base64 des icônes dans la réponse du catalogue.
     qs=(Project.objects.filter(status__in=["EN_ATTENTE", "PUBLIE"])
         .select_related("developer").defer("icon_data")
-        .annotate(favorites_count=Count("favorites", distinct=True)))
+        .annotate(favorites_count=Count("favorites", distinct=True), has_icon=~Q(icon_data="")))
     search=request.GET.get("search","").strip()
     category=request.GET.get("category","").strip()
     if search: qs=qs.filter(Q(name__icontains=search)|Q(description__icontains=search)|Q(tags__icontains=search))
@@ -612,13 +615,13 @@ def public_similar_projects(request, slug):
     if not project: return err("Projet introuvable.", 404)
     qs = (Project.objects.filter(status__in=["EN_ATTENTE", "PUBLIE"]).exclude(pk=project.pk)
           .select_related("developer").defer("icon_data")
-          .annotate(favorites_count=Count("favorites", distinct=True)))
+          .annotate(favorites_count=Count("favorites", distinct=True), has_icon=~Q(icon_data="")))
     if project.category: qs = qs.filter(category__iexact=project.category)
     items = list(qs.order_by("-featured", "-created_at")[:8])
     if len(items) < 4:
         extra = (Project.objects.filter(status__in=["EN_ATTENTE", "PUBLIE"]).exclude(pk=project.pk)
                  .exclude(pk__in=[p.pk for p in items]).select_related("developer").defer("icon_data")
-                 .annotate(favorites_count=Count("favorites", distinct=True))
+                 .annotate(favorites_count=Count("favorites", distinct=True), has_icon=~Q(icon_data=""))
                  .order_by("-featured", "-created_at")[:4-len(items)])
         items.extend(extra)
     return ok([project_list_public(p) for p in items])
@@ -630,7 +633,7 @@ def public_developer(request, developer_id):
     if not user: return err("Développeur introuvable.", 404)
     projects = (Project.objects.filter(developer=user, status__in=["EN_ATTENTE", "PUBLIE"])
                 .select_related("developer").defer("icon_data")
-                .annotate(favorites_count=Count("favorites", distinct=True)).order_by("-created_at"))
+                .annotate(favorites_count=Count("favorites", distinct=True), has_icon=~Q(icon_data="")).order_by("-created_at"))
     return ok({"id": user.pk, "name": user.get_full_name() or user.username, "projects_count": projects.count(), "projects": [project_list_public(p) for p in projects[:30]]})
 
 @csrf_exempt
@@ -2905,7 +2908,7 @@ def public_recommendations(request):
     categories = preferred + [x for x in related if x not in preferred]
     qs = (Project.objects.filter(status="PUBLIE", category__in=categories)
           .select_related("developer").defer("icon_data")
-          .annotate(favorites_count=Count("favorites", distinct=True)))
+          .annotate(favorites_count=Count("favorites", distinct=True), has_icon=~Q(icon_data="")))
     seen_ids = list(VisitorActivity.objects.filter(visitor=visitor, activity_type="project_open", project__isnull=False)
                     .values_list("project_id", flat=True).distinct())
     qs = qs.exclude(id__in=seen_ids).order_by("-featured", "-created_at")
