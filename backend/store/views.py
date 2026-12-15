@@ -22,7 +22,7 @@ from django.utils import timezone
 from django.utils.text import slugify
 from .models import DeveloperProfile, Category, Project, Comment, Report, Event, AuthToken, Message, ModerationLog, Visitor, EmailCode, PendingDeveloperRegistration, Favorite, CommentReport, VisitorActivity, CategoryRelation, SponsoredCampaign, SponsoredCampaignEvent, LoginAttemptByIP, RateLimitBucket, LoginLockout, EmailSendQuota, AdminPasskey, AdminAuthChallenge, Notification, PushSubscription, AdminRole, AdminAuditLog, UserLoginEvent, VisitorVisit
 from .telegram_security import notify_admin_login
-from .object_storage import api_asset_value, api_asset_url, is_r2_reference, store_image_data
+from .object_storage import api_asset_value, is_r2_reference, store_image_data
 
 def json_body(request):
     """Parse un JSON objet uniquement; les tableaux/scalaires et corps invalides sont rejetés."""
