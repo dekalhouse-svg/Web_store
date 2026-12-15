@@ -40,10 +40,10 @@ class Command(BaseCommand):
                     self.stderr.write(self.style.WARNING(f"  {model.__name__} #{obj.pk}: format ignoré"))
                     skipped += 1
                     continue
-                total += 1
-                if limit and total > limit:
+                if limit and total >= limit:
                     self.stdout.write("Limite atteinte.")
                     break
+                total += 1
                 if dry_run:
                     self.stdout.write(f"  À transférer : {model.__name__} #{obj.pk}")
                     continue
