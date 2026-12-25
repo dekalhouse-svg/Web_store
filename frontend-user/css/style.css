@@ -628,3 +628,38 @@ html.theme-dark .help-dev{background:#1b3022!important}
   .bottom-nav-item svg { width: 22px; height: 22px; }
   .comment-form .action-button { width: 100%; justify-self: stretch; }
 }
+
+
+/* Smart header Web Store : bandeau stable + panneau flottant */
+.store-header{height:74px;padding:0 max(16px,calc((100% - 1080px)/2));}
+.store-header .header-main{height:74px;margin:0;gap:12px;}
+.store-header .brand{white-space:nowrap;}
+.store-header .header-actions{min-width:0;}
+.header-panel{position:absolute;top:100%;left:0;right:0;padding:10px max(16px,calc((100% - 1080px)/2)) 0;background:var(--green);box-shadow:0 8px 14px rgba(12,70,31,.13);opacity:1;visibility:visible;transform:translateY(0);transition:opacity .18s ease,transform .18s ease,visibility .18s;}
+.store-header.is-compact .header-panel{opacity:0;visibility:hidden;transform:translateY(-6px);pointer-events:none;}
+.mini-search{display:none;align-items:center;gap:7px;width:190px;height:39px;padding:0 11px;border:1px solid #e5eee8;border-radius:24px;background:#fff;color:var(--green-dark);box-shadow:0 2px 5px rgba(0,0,0,.08);}
+.mini-search svg{width:17px;height:17px;flex:0 0 17px;stroke:currentColor;fill:none;stroke-width:2;}
+.mini-search input{width:100%;min-width:0;border:0;outline:0;background:transparent;color:#24352a;font:500 12px inherit;}
+.mini-search input::placeholder{color:#89958d;opacity:1;}
+.store-header.is-compact .mini-search{display:flex;}
+.store-header.is-compact .brand-mark{width:35px;height:35px;flex-basis:35px;}
+.store-header.is-compact .brand{font-size:16px;}
+.store-header.is-compact .install-app-button{padding:9px 13px;}
+@media(max-width:600px){
+ .store-header{padding:0 12px;}
+ .store-header .header-main{gap:7px;}
+ .store-header .brand{font-size:15px;gap:7px;}
+ .store-header .brand-mark{width:32px;height:32px;flex-basis:32px;}
+ .store-header .header-actions{gap:7px;}
+ .mini-search{width:clamp(105px,32vw,155px);height:36px;padding:0 8px;gap:5px;}
+ .mini-search input{font-size:11px;}
+ .mini-search svg{width:16px;height:16px;flex-basis:16px;}
+ .store-header.is-compact .install-app-button{padding:8px 10px;font-size:11px;}
+ .header-panel{padding:9px 13px 0;}
+}
+@media(max-width:360px){
+ .store-header .brand{font-size:13px;}
+ .mini-search{width:105px;}
+ .store-header.is-compact .install-app-button{padding:8px 8px;}
+}
+@media(prefers-reduced-motion:reduce){.header-panel{transition:none;}}
