@@ -71,6 +71,7 @@ urlpatterns = [
     path("api/admin/visits/overview/", views.admin_visits_overview),
     path("api/admin/visits/results/", views.admin_visits_results),
     path("api/admin/category-relations/", views.admin_category_relations),
+    path("api/admin/recommendations/<int:project_id>/", views.admin_project_recommendation),
     path("api/admin/reports/", views.admin_reports),
     path("api/admin/developers/", views.admin_developers),
     path("api/admin/suspended-developers/", views.admin_suspended_developers),
