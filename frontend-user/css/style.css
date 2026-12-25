@@ -663,3 +663,8 @@ html.theme-dark .help-dev{background:#1b3022!important}
  .store-header.is-compact .install-app-button{padding:8px 8px;}
 }
 @media(prefers-reduced-motion:reduce){.header-panel{transition:none;}}
+
+
+/* Reserve l'espace du panneau flottant pour éviter qu'il recouvre le premier projet */
+.header-reserve{height:112px;flex:0 0 112px;pointer-events:none;}
+@media(max-width:600px){.header-reserve{height:112px;flex-basis:112px;}}
