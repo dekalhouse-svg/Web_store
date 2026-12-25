@@ -62,7 +62,7 @@
     if (!publicationId) return;
     try {
       const project = await WebStoreAdminAPI.getPublication(publicationId);
-      render(project);
+      render(project);\n      await loadRecommendationSettings();
     } catch (err) {
       document.getElementById("publicationCard").innerHTML = `<p>Impossible de charger cette publication.</p>`;
     }
@@ -124,11 +124,6 @@
       externalLink.textContent = `${project.url || "Adresse invalide"} (lien désactivé)`;
     }
 
-    document.getElementById("featuredBtn")?.addEventListener("click", async () => {
-      await WebStoreAdminAPI.setFeatured(publicationId, !project.featured);
-      loadPublication();
-    });
-
     document.getElementById("approveBtn")?.addEventListener("click", async () => {
       await WebStoreAdminAPI.approvePublication(publicationId);
       loadPublication();
@@ -158,6 +153,59 @@
 
     renderComments(project.comments || []);
     renderReports(project.reports || [], project.comment_reports || []);
+  }
+
+  async function loadRecommendationSettings() {
+    const host = document.getElementById("recommendationSettings");
+    try {
+      const [categories, current] = await Promise.all([
+        WebStoreAdminAPI.getCategories(),
+        WebStoreAdminAPI.getProjectRecommendation(publicationId)
+      ]);
+      if (!Array.isArray(categories) || !categories.length) {
+        host.textContent = "Aucune catégorie disponible.";
+        return;
+      }
+      host.innerHTML = `
+        <form id="recommendationForm">
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;margin:16px 0;">
+            ${categories.map(category => `
+              <label style="display:flex;align-items:center;gap:9px;padding:10px 12px;border:1px solid var(--color-border);border-radius:9px;cursor:pointer;">
+                <input type="checkbox" name="recommendationCategory" value="${Number(category.id)}" ${current.category_ids.includes(Number(category.id)) ? "checked" : ""}>
+                <span>${escapeHtml(category.name)}</span>
+              </label>`).join("")}
+          </div>
+          <label style="display:flex;align-items:center;gap:9px;margin:12px 0;">
+            <input type="checkbox" id="recommendationActive" ${current.active ? "checked" : ""}>
+            <span>Activer cette recommandation</span>
+          </label>
+          <button class="btn btn-primary" type="submit">Enregistrer les recommandations</button>
+          <p id="recommendationMessage" role="status" style="margin-top:10px;font-size:13px;"></p>
+        </form>`;
+      document.getElementById("recommendationForm").addEventListener("submit", async event => {
+        event.preventDefault();
+        const button = event.currentTarget.querySelector('button[type="submit"]');
+        const message = document.getElementById("recommendationMessage");
+        const category_ids = [...event.currentTarget.querySelectorAll('input[name="recommendationCategory"]:checked')].map(input => Number(input.value));
+        const active = document.getElementById("recommendationActive").checked;
+        if (active && !category_ids.length) {
+          message.textContent = "Sélectionnez au moins une catégorie ou désactivez la recommandation.";
+          return;
+        }
+        button.disabled = true;
+        message.textContent = "Enregistrement…";
+        try {
+          await WebStoreAdminAPI.saveProjectRecommendation(publicationId, { category_ids, active });
+          message.textContent = category_ids.length ? "Recommandation enregistrée." : "Recommandation retirée.";
+        } catch (error) {
+          message.textContent = error.message || "Impossible d'enregistrer la recommandation.";
+        } finally {
+          button.disabled = false;
+        }
+      });
+    } catch (error) {
+      host.textContent = error.message || "Impossible de charger les recommandations.";
+    }
   }
 
   function renderComments(comments) {
