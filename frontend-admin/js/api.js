@@ -160,6 +160,8 @@ function isAuthenticated() {
       return getAllPages(`/admin/publications/${query ? `?${query}` : ""}`);
     },
     getPublication: (id) => request(`/admin/publications/${id}/`),
+    getProjectRecommendation: (id) => request(`/admin/recommendations/${id}/`),
+    saveProjectRecommendation: (id, payload) => request(`/admin/recommendations/${id}/`, { method: "POST", body: JSON.stringify(payload) }),
     deleteComment: (id) => request(`/admin/comments/${id}/`, { method: "DELETE" }),
     restoreComment: (id) => request(`/admin/comments/${id}/restore/`, { method: "POST" }),
     approvePublication: (id) => request(`/admin/publications/${id}/approve/`, { method: "POST" }),
