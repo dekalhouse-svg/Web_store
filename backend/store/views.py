@@ -20,7 +20,7 @@ from django.db.models import Count, Q, Sum, F, Max
 from django.db.models.functions import TruncDate
 from django.utils import timezone
 from django.utils.text import slugify
-from .models import DeveloperProfile, Category, Project, Comment, Report, Event, AuthToken, Message, ModerationLog, Visitor, EmailCode, PendingDeveloperRegistration, Favorite, CommentReport, VisitorActivity, CategoryRelation, SponsoredCampaign, SponsoredCampaignEvent, LoginAttemptByIP, RateLimitBucket, LoginLockout, EmailSendQuota, AdminPasskey, AdminAuthChallenge, Notification, PushSubscription, AdminRole, AdminAuditLog, UserLoginEvent, VisitorVisit
+from .models import DeveloperProfile, Category, Project, Comment, Report, Event, AuthToken, Message, ModerationLog, Visitor, EmailCode, PendingDeveloperRegistration, Favorite, CommentReport, VisitorActivity, CategoryRelation, RecommendedProject, SponsoredCampaign, SponsoredCampaignEvent, LoginAttemptByIP, RateLimitBucket, LoginLockout, EmailSendQuota, AdminPasskey, AdminAuthChallenge, Notification, PushSubscription, AdminRole, AdminAuditLog, UserLoginEvent, VisitorVisit
 from .telegram_security import notify_admin_login
 from .object_storage import api_asset_value, is_r2_reference, store_image_data
 
@@ -569,7 +569,7 @@ def public_projects(request):
     except (TypeError, ValueError):
         return err("Paramètres de pagination invalides.", 400)
     start = (page - 1) * page_size
-    items = qs.order_by("-featured", "-created_at")[start:start + page_size]
+    items = qs.order_by("-created_at")[start:start + page_size]
     return ok([project_list_public(p) for p in items])
 
 @csrf_exempt
@@ -617,12 +617,12 @@ def public_similar_projects(request, slug):
           .select_related("developer").defer("icon_data")
           .annotate(favorites_count=Count("favorites", distinct=True), has_icon=~Q(icon_data="")))
     if project.category: qs = qs.filter(category__iexact=project.category)
-    items = list(qs.order_by("-featured", "-created_at")[:8])
+    items = list(qs.order_by("-created_at")[:8])
     if len(items) < 4:
         extra = (Project.objects.filter(status__in=["EN_ATTENTE", "PUBLIE"]).exclude(pk=project.pk)
                  .exclude(pk__in=[p.pk for p in items]).select_related("developer").defer("icon_data")
                  .annotate(favorites_count=Count("favorites", distinct=True), has_icon=~Q(icon_data=""))
-                 .order_by("-featured", "-created_at")[:4-len(items)])
+                 .order_by("-created_at")[:4-len(items)])
         items.extend(extra)
     return ok([project_list_public(p) for p in items])
 
@@ -2894,6 +2894,76 @@ def admin_category_relations(request):
     return err("Méthode non autorisée.", 405)
 
 @csrf_exempt
+@admin_only
+def admin_project_recommendation(request, project_id):
+    """Configure les catégories auxquelles un projet doit être recommandé."""
+    project = Project.objects.filter(pk=project_id).first()
+    if not project:
+        return err("Publication introuvable.", 404)
+
+    recommendation = RecommendedProject.objects.filter(project=project).first()
+    if request.method == "GET":
+        return ok({
+            "project_id": project.id,
+            "active": recommendation.is_active if recommendation else False,
+            "category_ids": list(recommendation.categories.values_list("id", flat=True)) if recommendation else [],
+            "categories": list(recommendation.categories.order_by("name").values("id", "name")) if recommendation else [],
+        })
+
+    if request.method == "POST":
+        body = json_body(request)
+        raw_ids = body.get("category_ids", [])
+        if not isinstance(raw_ids, list):
+            return err("La sélection des catégories est invalide.")
+        try:
+            category_ids = list(dict.fromkeys(int(value) for value in raw_ids))
+        except (TypeError, ValueError):
+            return err("Une catégorie sélectionnée est invalide.")
+        if len(category_ids) > 100:
+            return err("Trop de catégories sélectionnées.")
+        selected = list(Category.objects.filter(id__in=category_ids))
+        if len(selected) != len(category_ids):
+            return err("Une ou plusieurs catégories sont introuvables.", 404)
+
+        active_value = body.get("active", recommendation.is_active if recommendation else True)
+        if not isinstance(active_value, bool):
+            return err("L'état de la recommandation est invalide.")
+        if not category_ids:
+            if recommendation:
+                recommendation.delete()
+            return ok({"project_id": project.id, "active": False, "category_ids": [], "message": "Recommandation retirée."})
+
+        recommendation, _ = RecommendedProject.objects.get_or_create(
+            project=project, defaults={"created_by": request.api_user, "is_active": active_value}
+        )
+        recommendation.categories.set(selected)
+        recommendation.is_active = active_value
+        if not recommendation.created_by_id:
+            recommendation.created_by = request.api_user
+        recommendation.save(update_fields=["is_active", "created_by", "updated_at"])
+        AdminAuditLog.objects.create(
+            admin=request.api_user,
+            action="RECOMMANDATION_PROJET_MODIFIEE",
+            target_type="Project",
+            target_id=str(project.id),
+            details={"categories": [category.name for category in selected], "active": active_value},
+        )
+        return ok({
+            "project_id": project.id,
+            "active": recommendation.is_active,
+            "category_ids": list(recommendation.categories.values_list("id", flat=True)),
+            "categories": list(recommendation.categories.order_by("name").values("id", "name")),
+            "message": "Recommandation enregistrée.",
+        })
+
+    if request.method == "DELETE":
+        if recommendation:
+            recommendation.delete()
+        return ok({"project_id": project.id, "active": False, "category_ids": []})
+    return err("Méthode non autorisée.", 405)
+
+
+@csrf_exempt
 def public_recommendations(request):
     """Recommandations basées sur les activités récentes du visiteur."""
     if request.method != "GET": return err("Méthode non autorisée.", 405)
@@ -2906,14 +2976,27 @@ def public_recommendations(request):
     related = list(CategoryRelation.objects.filter(category__name__in=preferred)
                    .values_list("neighbor__name", flat=True))
     categories = preferred + [x for x in related if x not in preferred]
-    qs = (Project.objects.filter(status="PUBLIE", category__in=categories)
-          .select_related("developer").defer("icon_data")
-          .annotate(favorites_count=Count("favorites", distinct=True), has_icon=~Q(icon_data="")))
+
+    # Les choix éditoriaux de l'administration passent avant le classement automatique.
+    curated_qs = (Project.objects.filter(
+        status="PUBLIE",
+        editorial_recommendation__is_active=True,
+        editorial_recommendation__categories__name__in=categories,
+    ).select_related("developer").defer("icon_data")
+      .annotate(favorites_count=Count("favorites", distinct=True), has_icon=~Q(icon_data=""))
+      .distinct().order_by("-editorial_recommendation__updated_at", "-created_at"))
+    curated = list(curated_qs[:8])
+    curated_ids = [project.id for project in curated]
+
     seen_ids = list(VisitorActivity.objects.filter(visitor=visitor, activity_type="project_open", project__isnull=False)
                     .values_list("project_id", flat=True).distinct())
-    qs = qs.exclude(id__in=seen_ids).order_by("-featured", "-created_at")
-    items = list(qs[:8])
-    return ok([project_list_public(p) for p in items])
+    automatic_qs = (Project.objects.filter(status="PUBLIE", category__in=categories)
+        .exclude(id__in=seen_ids + curated_ids)
+        .select_related("developer").defer("icon_data")
+        .annotate(favorites_count=Count("favorites", distinct=True), has_icon=~Q(icon_data=""))
+        .order_by("-created_at"))
+    automatic = list(automatic_qs[:max(0, 8 - len(curated))])
+    return ok([project_list_public(p) for p in curated + automatic])
 
 @admin_only
 def admin_developers(request):
