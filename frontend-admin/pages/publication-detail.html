@@ -85,7 +85,6 @@
         <div><div class="detail-label">Type</div><div class="detail-value">${escapeHtml(project.type === "PWA" ? "PWA" : "WEB")}</div></div>
         <div><div class="detail-label">Catégorie</div><div class="detail-value">${escapeHtml(project.category || "—")}</div></div>
         <div><div class="detail-label">Statut</div><div class="detail-value"><span class="status-pill status-${safeProjectStatus(project.status)}">${escapeHtml(project.status)}</span></div></div>
-        <div><div class="detail-label">À la une</div><div class="detail-value">${project.featured ? "Oui" : "Non"}</div></div>
       </div>
 
       <div class="stat-grid" style="margin-top:18px;">
@@ -114,7 +113,6 @@
         ` : ""}
         ${project.status === "PUBLIE" ? `<button class="btn btn-warning btn-inline" id="suspendBtn">Suspendre</button>` : ""}
         ${project.status === "SUSPENDU" ? `<button class="btn btn-success btn-inline" id="approveBtn">Republier</button>` : ""}
-        <button class="btn btn-outline btn-inline" id="featuredBtn">${project.featured ? "Retirer de la une" : "Mettre à la une"}</button>
         <button class="btn btn-outline btn-inline" id="deleteBtn">Supprimer</button>
       </div>
     `;
