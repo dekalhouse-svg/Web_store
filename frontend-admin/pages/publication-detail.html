@@ -68,7 +68,8 @@
     if (!publicationId) return;
     try {
       const project = await WebStoreAdminAPI.getPublication(publicationId);
-      render(project);\n      await loadRecommendationSettings();
+      render(project);
+      await loadRecommendationSettings();
     } catch (err) {
       document.getElementById("publicationCard").innerHTML = `<p>Impossible de charger cette publication.</p>`;
     }
