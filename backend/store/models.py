@@ -444,3 +444,19 @@ class AdminAuditLog(models.Model):
 
     def __str__(self):
         return f"{self.action} — {self.created_at:%Y-%m-%d %H:%M}"
+
+
+class RecommendedProject(models.Model):
+    """Mise en avant éditoriale ciblée par catégorie, distincte des campagnes payantes."""
+    project = models.OneToOneField(Project, on_delete=models.CASCADE, related_name="editorial_recommendation")
+    categories = models.ManyToManyField(Category, related_name="recommended_projects", blank=True)
+    is_active = models.BooleanField(default=True, db_index=True)
+    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name="configured_project_recommendations")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-updated_at"]
+
+    def __str__(self):
+        return f"Recommandation — {self.project.name}"
