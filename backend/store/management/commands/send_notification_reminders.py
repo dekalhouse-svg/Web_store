@@ -1,5 +1,6 @@
 from datetime import timedelta
 
+from django.conf import settings
 from django.core.management.base import BaseCommand
 from django.contrib.auth.models import User
 from django.db import IntegrityError, transaction
@@ -20,7 +21,10 @@ class Command(BaseCommand):
             is_active=True, developer_profile__status="ACTIF"
         ).exclude(is_staff=True).select_related("developer_profile")
 
-        for user in users.iterator():
+        # Éviter les curseurs serveur : ils peuvent expirer avec les connexions
+        # PostgreSQL utilisées par les runners CI et les connexions poolées.
+        # Le nombre de comptes développeurs est faible et peut être chargé normalement.
+        for user in users:
             checked += 1
             has_published_projects = Project.objects.filter(
                 developer=user, status="PUBLIE"
@@ -69,7 +73,9 @@ class Command(BaseCommand):
         except IntegrityError:
             return False
 
-        # Le push est envoyé après validation en base : une panne push ne perd pas le rappel interne.
-        for subscription in PushSubscription.objects.filter(user=user).iterator():
-            _send_web_push(subscription, notification)
+        # Sans clé VAPID, les rappels internes restent disponibles : ne pas
+        # interroger inutilement les abonnements push ni tenter un envoi impossible.
+        if settings.WEBPUSH_VAPID_PRIVATE_KEY:
+            for subscription in PushSubscription.objects.filter(user=user):
+                _send_web_push(subscription, notification)
         return True
