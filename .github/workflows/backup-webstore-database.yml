@@ -52,14 +52,14 @@ jobs:
           echo "dump=$RUNNER_TEMP/webstore-$stamp.dump" >> "$GITHUB_OUTPUT"
           echo "encrypted=$RUNNER_TEMP/webstore-$stamp.dump.enc" >> "$GITHUB_OUTPUT"
 
-      - name: Exporter la base avec PostgreSQL 18
+      - name: Exporter la base avec PostgreSQL 19
         shell: bash
         run: |
           set -euo pipefail
           docker run --rm \
             -e DATABASE_URL \
             -v "$RUNNER_TEMP:/backup" \
-            postgres:18 \
+            postgres:19 \
             sh -ec 'pg_dump "$DATABASE_URL" --format=custom --no-owner --no-acl --file="/backup/webstore-${{ steps.names.outputs.stamp }}.dump"'
 
       - name: Chiffrer et vérifier la sauvegarde
@@ -76,7 +76,7 @@ jobs:
             -pass env:BACKUP_ENCRYPTION_KEY
           docker run --rm \
             -v "$RUNNER_TEMP:/backup" \
-            postgres:18 \
+            postgres:19 \
             pg_restore --list "/backup/webstore-restore-check.dump" >/dev/null
           test -s "${{ steps.names.outputs.encrypted }}"
           rm -f "${{ steps.names.outputs.dump }}" "$RUNNER_TEMP/webstore-restore-check.dump"
