@@ -66,7 +66,6 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          trap 'rm -f "${{ steps.names.outputs.dump }}" "${{ steps.names.outputs.encrypted }}" "$RUNNER_TEMP/webstore-restore-check.dump"' EXIT
           openssl enc -aes-256-cbc -salt -pbkdf2 -iter 600000 \
             -in "${{ steps.names.outputs.dump }}" \
             -out "${{ steps.names.outputs.encrypted }}" \
@@ -80,6 +79,7 @@ jobs:
             postgres:18 \
             pg_restore --list "/backup/webstore-restore-check.dump" >/dev/null
           test -s "${{ steps.names.outputs.encrypted }}"
+          rm -f "${{ steps.names.outputs.dump }}" "$RUNNER_TEMP/webstore-restore-check.dump"
           echo "Sauvegarde chiffrée et archive vérifiée."
 
       - name: Installer le client Cloudflare R2
