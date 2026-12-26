@@ -1,0 +1,147 @@
+name: WEB STORE - Sauvegarde quotidienne Neon vers Cloudflare R2
+
+on:
+  schedule:
+    - cron: "0 1 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: webstore-database-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    name: Exporter, chiffrer et envoyer la base
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      WEBSTORE_R2_ACCOUNT_ID: ${{ secrets.WEBSTORE_R2_ACCOUNT_ID }}
+      WEBSTORE_R2_ACCESS_KEY_ID: ${{ secrets.WEBSTORE_R2_ACCESS_KEY_ID }}
+      WEBSTORE_R2_SECRET_ACCESS_KEY: ${{ secrets.WEBSTORE_R2_SECRET_ACCESS_KEY }}
+      WEBSTORE_R2_BUCKET: ${{ secrets.WEBSTORE_R2_BUCKET }}
+      WEBSTORE_R2_ENDPOINT: ${{ secrets.WEBSTORE_R2_ENDPOINT }}
+      BACKUP_ENCRYPTION_KEY: ${{ secrets.WEBSTORE_BACKUP_ENCRYPTION_KEY }}
+
+    steps:
+      - name: Vérifier les secrets requis
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in DATABASE_URL WEBSTORE_R2_ACCOUNT_ID WEBSTORE_R2_ACCESS_KEY_ID WEBSTORE_R2_SECRET_ACCESS_KEY WEBSTORE_R2_BUCKET WEBSTORE_R2_ENDPOINT BACKUP_ENCRYPTION_KEY; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::Secret manquant ou vide : $name"
+              exit 1
+            fi
+          done
+          case "$WEBSTORE_R2_ENDPOINT" in
+            https://*.r2.cloudflarestorage.com) ;;
+            *) echo "::error::WEBSTORE_R2_ENDPOINT ne semble pas être un endpoint R2 valide."; exit 1 ;;
+          esac
+
+      - name: Préparer les noms de fichiers
+        id: names
+        shell: bash
+        run: |
+          set -euo pipefail
+          stamp="$(date -u +'%Y-%m-%d-%H%M%S')"
+          echo "stamp=$stamp" >> "$GITHUB_OUTPUT"
+          echo "dump=$RUNNER_TEMP/webstore-$stamp.dump" >> "$GITHUB_OUTPUT"
+          echo "encrypted=$RUNNER_TEMP/webstore-$stamp.dump.enc" >> "$GITHUB_OUTPUT"
+
+      - name: Exporter la base avec PostgreSQL 18
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm \
+            -e DATABASE_URL \
+            -v "$RUNNER_TEMP:/backup" \
+            postgres:18 \
+            sh -ec 'pg_dump "$DATABASE_URL" --format=custom --no-owner --no-acl --file="/backup/webstore-${{ steps.names.outputs.stamp }}.dump"'
+
+      - name: Chiffrer et vérifier la sauvegarde
+        shell: bash
+        run: |
+          set -euo pipefail
+          trap 'rm -f "${{ steps.names.outputs.dump }}" "${{ steps.names.outputs.encrypted }}" "$RUNNER_TEMP/webstore-restore-check.dump"' EXIT
+          openssl enc -aes-256-cbc -salt -pbkdf2 -iter 600000 \
+            -in "${{ steps.names.outputs.dump }}" \
+            -out "${{ steps.names.outputs.encrypted }}" \
+            -pass env:BACKUP_ENCRYPTION_KEY
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 \
+            -in "${{ steps.names.outputs.encrypted }}" \
+            -out "$RUNNER_TEMP/webstore-restore-check.dump" \
+            -pass env:BACKUP_ENCRYPTION_KEY
+          docker run --rm \
+            -v "$RUNNER_TEMP:/backup" \
+            postgres:18 \
+            pg_restore --list "/backup/webstore-restore-check.dump" >/dev/null
+          test -s "${{ steps.names.outputs.encrypted }}"
+          echo "Sauvegarde chiffrée et archive vérifiée."
+
+      - name: Installer le client Cloudflare R2
+        run: python -m pip install --disable-pip-version-check boto3
+
+      - name: Envoyer la sauvegarde et supprimer celles de plus de 30 jours
+        shell: bash
+        env:
+          BACKUP_FILE: ${{ steps.names.outputs.encrypted }}
+          BACKUP_STAMP: ${{ steps.names.outputs.stamp }}
+        run: |
+          set -euo pipefail
+          python <<'PY'
+          import os
+          from datetime import datetime, timedelta, timezone
+          import boto3
+          from botocore.config import Config
+
+          endpoint = os.environ["WEBSTORE_R2_ENDPOINT"].rstrip("/")
+          account_id = os.environ["WEBSTORE_R2_ACCOUNT_ID"]
+          expected_endpoint = f"https://{account_id}.r2.cloudflarestorage.com"
+          if endpoint != expected_endpoint:
+              raise SystemExit("L'endpoint R2 ne correspond pas à WEBSTORE_R2_ACCOUNT_ID.")
+
+          s3 = boto3.client(
+              "s3",
+              endpoint_url=endpoint,
+              aws_access_key_id=os.environ["WEBSTORE_R2_ACCESS_KEY_ID"],
+              aws_secret_access_key=os.environ["WEBSTORE_R2_SECRET_ACCESS_KEY"],
+              region_name="auto",
+              config=Config(signature_version="s3v4", s3={"addressing_style": "path"}),
+          )
+          bucket = os.environ["WEBSTORE_R2_BUCKET"]
+          key = f"webstore/{os.environ['BACKUP_STAMP']}.dump.enc"
+          path = os.environ["BACKUP_FILE"]
+
+          s3.upload_file(
+              path,
+              bucket,
+              key,
+              ExtraArgs={
+                  "ContentType": "application/octet-stream",
+                  "ServerSideEncryption": "AES256",
+                  "Metadata": {"format": "pg_dump-custom-openssl-aes-256-cbc"},
+              },
+          )
+          head = s3.head_object(Bucket=bucket, Key=key)
+          if head["ContentLength"] <= 0:
+              raise SystemExit("Le fichier envoyé est vide.")
+          print(f"Sauvegarde envoyée et vérifiée : s3://{bucket}/{key} ({head['ContentLength']} octets)")
+
+          cutoff = datetime.now(timezone.utc) - timedelta(days=30)
+          paginator = s3.get_paginator("list_objects_v2")
+          expired = []
+          for page in paginator.paginate(Bucket=bucket, Prefix="webstore/"):
+              for obj in page.get("Contents", []):
+                  if obj["LastModified"] < cutoff:
+                      expired.append({"Key": obj["Key"]})
+                      if len(expired) == 1000:
+                          s3.delete_objects(Bucket=bucket, Delete={"Objects": expired, "Quiet": True})
+                          expired = []
+          if expired:
+              s3.delete_objects(Bucket=bucket, Delete={"Objects": expired, "Quiet": True})
+          print("Nettoyage des sauvegardes de plus de 30 jours terminé.")
+          PY
