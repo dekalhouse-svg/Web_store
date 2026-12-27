@@ -20,7 +20,7 @@ from django.db.models import Count, Q, Sum, F, Max
 from django.db.models.functions import TruncDate
 from django.utils import timezone
 from django.utils.text import slugify
-from .models import DeveloperProfile, Category, Project, Comment, Report, Event, AuthToken, Message, ModerationLog, Visitor, EmailCode, PendingDeveloperRegistration, Favorite, CommentReport, VisitorActivity, CategoryRelation, RecommendedProject, SponsoredCampaign, SponsoredCampaignEvent, LoginAttemptByIP, RateLimitBucket, LoginLockout, EmailSendQuota, AdminPasskey, AdminAuthChallenge, Notification, PushSubscription, AdminRole, AdminAuditLog, UserLoginEvent, VisitorVisit
+from .models import DeveloperProfile, Category, Project, Comment, Report, Event, AuthToken, Message, ModerationLog, Visitor, EmailCode, PendingDeveloperRegistration, Favorite, CommentReport, VisitorActivity, CategoryRelation, RecommendedProject, SponsoredCampaign, SponsoredCampaignEvent, LoginAttemptByIP, RateLimitBucket, LoginLockout, EmailSendQuota, AdminPasskey, AdminAuthChallenge, Notification, PushSubscription, AdminRole, AdminAuditLog, UserLoginEvent, VisitorVisit, PWAInstallation
 from .telegram_security import notify_admin_login
 from .object_storage import api_asset_value, is_r2_reference, store_image_data
 
@@ -2597,6 +2597,29 @@ def admin_comment_restore(request, comment_id):
     CommentReport.objects.filter(comment=comment, status="OUVERT").update(status="TRAITE")
     return ok({"message": "Commentaire réaffiché après vérification."})
 
+@csrf_exempt
+def pwa_installation_track(request):
+    """Enregistre uniquement une installation PWA confirmée par le navigateur."""
+    if request.method != "POST":
+        return err("Méthode non autorisée.", 405)
+    body = json_body(request)
+    app = str(body.get("app", "")).strip().lower()
+    installation_id = str(body.get("installation_id", "")).strip()
+    if app not in {"user", "dev"}:
+        return err("Espace d'installation invalide.", 400)
+    if not re.fullmatch(r"[A-Za-z0-9_-]{16,64}", installation_id):
+        return err("Identifiant d'installation invalide.", 400)
+    if _rate_limited(request, "pwa_installation_track", 120, 60, identity=app):
+        return err("Trop de confirmations d'installation. Réessayez plus tard.", 429)
+    item, created = PWAInstallation.objects.get_or_create(
+        installation_id=installation_id,
+        app=app,
+    )
+    if not created:
+        item.save(update_fields=["last_confirmed_at"])
+    return ok({"recorded": True, "new_installation": created}, 201 if created else 200)
+
+
 @admin_only
 def admin_dashboard(request):
     qs=Project.objects.all()
@@ -2611,6 +2634,9 @@ def admin_dashboard(request):
                "visitors_today":Visitor.objects.filter(last_seen__date=now.date()).count(),
                "suspended_developers_count":DeveloperProfile.objects.filter(status="SUSPENDU", email_verified=True, user__is_staff=False).count(),
                "visitors_count":Visitor.objects.count(),
+               "pwa_installations_total":PWAInstallation.objects.count(),
+               "pwa_installations_user":PWAInstallation.objects.filter(app="user").count(),
+               "pwa_installations_dev":PWAInstallation.objects.filter(app="dev").count(),
                "published_count":qs.filter(status="PUBLIE").count(),
                "pending_count":pending.count(),"open_reports_count":Report.objects.filter(status="OUVERT").count()+CommentReport.objects.filter(status="OUVERT").count(),
                "web_count":qs.filter(type="WEB").count(),"pwa_count":qs.filter(type="PWA").count(),
