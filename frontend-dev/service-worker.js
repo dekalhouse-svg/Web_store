@@ -11,7 +11,7 @@
  * Même si VERSION n'est pas changée, les fichiers sont toujours récupérés
  * sur le réseau en premier : le cache ne sert que quand on est hors ligne.
  */
-const VERSION = "2026.11.27-security-2";
+const VERSION = "2026.12.27-pwa-install-count";
 
 const CACHE_PREFIX = "webstore-dev-";
 const CACHE_NAME = CACHE_PREFIX + VERSION;
@@ -27,6 +27,7 @@ const APP_SHELL = [
   "/js/api.js",
   "/js/auth.js",
   "/js/dev-shell.js",
+  "/js/pwa-install-prompt.js",
   "/icons/icon-192.png",
   "/icons/icon-512.png",
   "/pages/login.html",
