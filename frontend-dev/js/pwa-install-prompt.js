@@ -1,6 +1,22 @@
 (function(){
   let installEvent=null,overlay=null;
   const installed=()=>window.matchMedia("(display-mode: standalone)").matches||navigator.standalone===true;
+  function reportConfirmedInstallation(){
+    if(!(window.matchMedia("(display-mode: standalone)").matches||navigator.standalone===true)) return;
+    let id="";
+    try{
+      id=localStorage.getItem("webstore_pwa_installation_id")||"";
+      if(!id){
+        id=window.crypto&&crypto.randomUUID?crypto.randomUUID():"ws-"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2)+Math.random().toString(36).slice(2);
+        localStorage.setItem("webstore_pwa_installation_id",id);
+      }
+    }catch(_){return;}
+    const api=(window.WEBSTORE_API_BASE_URL||"https://web-store-back.onrender.com/api").replace(/\\/+$/,"");
+    fetch(api+"/pwa/installations/track/",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({app:"dev",installation_id:id}),keepalive:true}).catch(()=>{});
+  }
+  window.addEventListener("appinstalled",reportConfirmedInstallation);
+  window.addEventListener("load",reportConfirmedInstallation);
+  window.addEventListener("pageshow",reportConfirmedInstallation);
   function close(){if(overlay){overlay.remove();overlay=null;}}
   function show(){
     if(!installEvent||installed()||overlay)return;
