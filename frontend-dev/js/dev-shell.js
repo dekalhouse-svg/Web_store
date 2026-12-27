@@ -109,3 +109,6 @@
   }
   initialize();
 })();
+
+/* Invite PWA à l’installation sur toutes les pages de l’espace développeur. */
+(function(){const current=document.currentScript;if(!current)return;const script=document.createElement("script");script.src=new URL("pwa-install-prompt.js",current.src).href;script.defer=true;document.head.appendChild(script);})();
