@@ -1,8 +1,8 @@
 (function(){
   let installEvent=null,overlay=null;
   const installed=()=>window.matchMedia("(display-mode: standalone)").matches||navigator.standalone===true;
-  function reportConfirmedInstallation(){
-    if(!(window.matchMedia("(display-mode: standalone)").matches||navigator.standalone===true)) return;
+  function reportConfirmedInstallation(force){
+    if(!force && !(window.matchMedia("(display-mode: standalone)").matches||navigator.standalone===true)) return;
     let id="";
     try{
       id=localStorage.getItem("webstore_pwa_installation_id")||"";
@@ -14,7 +14,7 @@
     const api=(window.WEBSTORE_API_BASE_URL||"https://web-store-back.onrender.com/api").replace(/\\/+$/,"");
     fetch(api+"/pwa/installations/track/",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({app:"dev",installation_id:id}),keepalive:true}).catch(()=>{});
   }
-  window.addEventListener("appinstalled",reportConfirmedInstallation);
+  window.addEventListener("appinstalled",()=>reportConfirmedInstallation(true));
   window.addEventListener("load",reportConfirmedInstallation);
   window.addEventListener("pageshow",reportConfirmedInstallation);
   function close(){if(overlay){overlay.remove();overlay=null;}}
