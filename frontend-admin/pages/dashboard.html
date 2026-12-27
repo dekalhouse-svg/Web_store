@@ -58,6 +58,11 @@
           <a class="stat-card stat-card-link" href="project-analytics.html"><div class="value" id="generalVisitClicks">0</div><div class="label">Clics « Visiter »</div><span class="stat-card-arrow" aria-hidden="true"></span></a>
           <a class="stat-card stat-card-link" href="project-analytics.html"><div class="value" id="generalInstalls">0</div><div class="label">Installations PWA</div><span class="stat-card-arrow" aria-hidden="true"></span></a>
         </div>
+        <div class="stat-grid" style="margin-top:12px">
+          <div class="stat-card"><div class="value" id="pwaInstallationsTotal">0</div><div class="label">Installations confirmées WEB STORE</div></div>
+          <div class="stat-card"><div class="value" id="pwaInstallationsUser">0</div><div class="label">Installations espace utilisateur</div></div>
+          <div class="stat-card"><div class="value" id="pwaInstallationsDev">0</div><div class="label">Installations espace développeur</div></div>
+        </div>
       </div>
 
       <div class="card">
@@ -111,6 +116,9 @@
     document.getElementById("generalProjectVisits").textContent = stats.total_project_visits ?? 0;
     document.getElementById("generalVisitClicks").textContent = stats.total_visit_clicks ?? 0;
     document.getElementById("generalInstalls").textContent = stats.total_installs ?? 0;
+    document.getElementById("pwaInstallationsTotal").textContent = stats.pwa_installations_total ?? 0;
+    document.getElementById("pwaInstallationsUser").textContent = stats.pwa_installations_user ?? 0;
+    document.getElementById("pwaInstallationsDev").textContent = stats.pwa_installations_dev ?? 0;
 
     const pendingList = document.getElementById("pendingList");
     if (stats.pending_projects && stats.pending_projects.length > 0) {
