@@ -11,7 +11,7 @@
         localStorage.setItem("webstore_pwa_installation_id",id);
       }
     }catch(_){return;}
-    const api=(window.WEBSTORE_API_BASE_URL||"https://web-store-back.onrender.com/api").replace(/\\/+$/,"");
+    const api=(window.WEBSTORE_API_BASE_URL||"https://web-store-back.onrender.com/api").replace(/\/+$/,"");
     fetch(api+"/pwa/installations/track/",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({app:"user",installation_id:id}),keepalive:true}).catch(()=>{});
   }
   window.addEventListener("appinstalled",()=>reportConfirmedInstallation(true));
