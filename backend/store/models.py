@@ -54,6 +54,18 @@ class Visitor(models.Model):
             name="unique_nonempty_visitor_token_hash",
         )]
 
+class PWAInstallation(models.Model):
+    """Installation confirmée de l'application WEB STORE sur un navigateur/appareil."""
+    APP_CHOICES = [("user", "Espace utilisateur"), ("dev", "Espace développeur")]
+    installation_id = models.CharField(max_length=64)
+    app = models.CharField(max_length=10, choices=APP_CHOICES, db_index=True)
+    installed_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    last_confirmed_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["installation_id", "app"], name="unique_pwa_installation_app")]
+        indexes = [models.Index(fields=["app", "installed_at"], name="ws_pwa_app_installed_idx")]
+
 class VisitorVisit(models.Model):
     """Une visite enregistrée après consentement au suivi."""
     visitor = models.ForeignKey(Visitor, on_delete=models.CASCADE, related_name="visits")
