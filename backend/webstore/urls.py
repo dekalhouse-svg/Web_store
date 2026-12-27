@@ -6,6 +6,7 @@ urlpatterns = [
     path("api/", views.api_root),
     path("api/categories/", views.categories),
     path("api/visitors/track/", views.visitor_track),
+    path("api/pwa/installations/track/", views.pwa_installation_track),
     path("api/visitors/migrate-comment-tokens/", views.visitor_migrate_comment_tokens),
     path("api/visitors/activity/", views.visitor_activity),
     path("api/projects/", views.public_projects),
