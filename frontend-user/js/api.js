@@ -111,31 +111,33 @@
       if (!consentAccepted()) return null;
       try { await trackVisitor(); return await request(`/sponsored-campaign/${encodeURIComponent(id)}/event/`, { method: "POST", headers: visitorHeaders(), body: JSON.stringify({ type }) }); } catch (_) { return null; }
     },
-    getProjects: (params = {}) => {
-      const cacheKey = 'projects:' + new URLSearchParams(params).toString();
-      return cachedPublicGet(cacheKey, async () => {
+    getProjectsPage: (params = {}, page = 1) => {
       const base = new URLSearchParams(params);
-      const pageSize = 100;
-      const fetchPage = async page => {
-        const query = new URLSearchParams(base);
-        query.set('page', String(page));
-        query.set('page_size', String(pageSize));
+      const query = new URLSearchParams(base);
+      query.set('page', String(Math.max(1, Number(page) || 1)));
+      query.set('page_size', '30');
+      const cacheKey = 'projects:' + query.toString();
+      return cachedPublicGet(cacheKey, async () => {
         const batch = await request(`/projects/?${query.toString()}`);
         if (!Array.isArray(batch)) throw new Error('Réponse du catalogue invalide.');
         return batch;
-      };
-      const first = await fetchPage(1);
-      const all = [...first];
-      if (first.length < pageSize) return all;
-      // Charge plusieurs pages en parallèle au lieu d'attendre chaque aller-retour réseau.
-      for (let start = 2; start <= 100; start += 4) {
-        const pages = await Promise.all([0, 1, 2, 3].map(offset => fetchPage(start + offset)));
-        for (const batch of pages) {
+      });
+    },
+    getProjects: (params = {}) => {
+      const base = new URLSearchParams(params);
+      const cacheKey = 'projects:all:' + base.toString();
+      return cachedPublicGet(cacheKey, async () => {
+        const all = [];
+        for (let page = 1; page <= 100; page++) {
+          const query = new URLSearchParams(base);
+          query.set('page', String(page));
+          query.set('page_size', '30');
+          const batch = await request(`/projects/?${query.toString()}`);
+          if (!Array.isArray(batch)) throw new Error('Réponse du catalogue invalide.');
           all.push(...batch);
-          if (batch.length < pageSize) return all;
+          if (batch.length < 30) break;
         }
-      }
-      return all;
+        return all;
       });
     },
     getFavoriteStatuses: async slugs => {
