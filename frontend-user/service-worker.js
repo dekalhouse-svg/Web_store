@@ -14,3 +14,31 @@ self.addEventListener("fetch", event => {
   }
   event.respondWith((async () => { const cache = await caches.open(CACHE_NAME); const cached = await cache.match(req); const update = refresh(req, cache); if (cached) { event.waitUntil(update); return cached; } return (await update) || Response.error(); })());
 });
+
+
+/* Notifications WEB STORE — visiteurs et utilisateurs abonnés. */
+self.addEventListener("push", event => {
+  let data = {};
+  try { data = event.data ? event.data.json() : {}; } catch (_) {}
+  event.waitUntil(self.registration.showNotification(data.title || "WEB STORE", {
+    body: data.body || "Vous avez une nouvelle information.",
+    icon: "./icons/icon-192.png",
+    badge: "./icons/icon-192.png",
+    data: { url: data.url || "/" }
+  }));
+});
+self.addEventListener("notificationclick", event => {
+  event.notification.close();
+  const requested = new URL(event.notification.data && event.notification.data.url || "/", self.location.origin);
+  const target = requested.origin === self.location.origin ? requested.href : new URL("/", self.location.origin).href;
+  event.waitUntil((async () => {
+    const clientsList = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    for (const client of clientsList) {
+      if (client.url.startsWith(self.location.origin) && "focus" in client) {
+        await client.navigate(target);
+        return client.focus();
+      }
+    }
+    if (self.clients.openWindow) return self.clients.openWindow(target);
+  })());
+});
