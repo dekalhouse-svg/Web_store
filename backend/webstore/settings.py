@@ -161,3 +161,23 @@ if not DEBUG:
 
 # Google Identity Services (client ID public, vérification du jeton côté serveur).
 GOOGLE_OAUTH_CLIENT_ID = os.environ.get("GOOGLE_OAUTH_CLIENT_ID", "").strip()
+
+# Cache Redis (facultatif en local; activé en production via REDIS_URL).
+REDIS_URL = os.environ.get("REDIS_URL", "").strip()
+if REDIS_URL:
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.redis.RedisCache",
+            "LOCATION": REDIS_URL,
+            "OPTIONS": {"db": 0},
+            "TIMEOUT": 60,
+        }
+    }
+else:
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+            "LOCATION": "web-store-local-cache",
+            "TIMEOUT": 60,
+        }
+    }
