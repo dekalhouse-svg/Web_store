@@ -43,49 +43,33 @@
       </section>
 
       <section class="dashboard-section" aria-labelledby="overviewTitle">
-        <div class="section-heading">
-          <div><h2 id="overviewTitle">Vue d’ensemble</h2><p>État actuel de la plateforme</p></div>
-          <a href="developers.html" class="section-link">Gérer la plateforme</a>
-        </div>
-        <div class="stat-grid" id="overviewGrid">
-          <a class="stat-card stat-card-link" href="developers.html"><div class="value">0</div><div class="label">Développeurs</div></a>
-          <a class="stat-card stat-card-link" href="publications.html?status=PUBLIE"><div class="value">0</div><div class="label">Projets publiés</div></a>
-          <a class="stat-card stat-card-link" href="publications.html?status=EN_ATTENTE"><div class="value">0</div><div class="label">En attente de modération</div></a>
-          <a class="stat-card stat-card-link" href="reports.html"><div class="value">0</div><div class="label">Signalements ouverts</div></a>
-          <a class="stat-card stat-card-link" href="developers.html"><div class="value">0</div><div class="label">Développeurs sans projet publié</div></a>
-          <a class="stat-card stat-card-link" href="developers.html"><div class="value">0</div><div class="label">Nouveaux développeurs (7 jours)</div></a>
-          <a class="stat-card stat-card-link" href="developers.html"><div class="value">0</div><div class="label">Développeurs actifs (7 jours)</div></a>
-          <a class="stat-card stat-card-link" href="visitor-analytics.html"><div class="value">0</div><div class="label">Connexions développeurs aujourd’hui</div></a>
-        </div>
-      </section>
-
-      <section class="dashboard-section" aria-labelledby="activityTitle">
-        <div class="section-heading">
-          <div><h2 id="activityTitle">Visiteurs et activité</h2><p>Les visiteurs sont les personnes qui consultent la plateforme. Les utilisateurs désignent ici l’espace utilisateur, pas des comptes inscrits.</p></div>
-          <a href="visitor-analytics.html" class="section-link">Données visiteurs</a>
-        </div>
-        <div class="stat-grid">
-          <a class="stat-card stat-card-link" href="visitor-analytics.html"><div class="value" id="generalVisitors">0</div><div class="label">Visiteurs uniques enregistrés</div></a>
-          <a class="stat-card stat-card-link" href="visitor-analytics.html"><div class="value" id="visitorsToday">0</div><div class="label">Visiteurs aujourd’hui</div></a>
-          <a class="stat-card stat-card-link" href="project-analytics.html"><div class="value" id="generalProjectVisits">0</div><div class="label">Visites de fiches projets</div></a>
-          <a class="stat-card stat-card-link" href="project-analytics.html"><div class="value" id="generalVisitClicks">0</div><div class="label">Clics sur « Visiter »</div></a>
-          <a class="stat-card stat-card-link" href="project-analytics.html"><div class="value" id="generalInstalls">0</div><div class="label">Clics sur « Installer » des projets</div></a>
-        </div>
-      </section>
-
-      <section class="dashboard-section" aria-labelledby="projectsTitle">
-        <div class="section-heading">
-          <div><h2 id="projectsTitle">Projets</h2><p>Répartition des projets selon leur type et leur statut.</p></div>
-          <a href="publications.html" class="section-link">Voir les publications</a>
-        </div>
-        <div class="stat-grid">
-          <a class="stat-card stat-card-link" href="publications.html?type=WEB"><div class="value" id="webCount">0</div><div class="label">Projets WEB</div></a>
-          <a class="stat-card stat-card-link" href="publications.html?type=PWA"><div class="value" id="pwaCount">0</div><div class="label">Projets PWA</div></a>
+        <div class="section-heading"><h2 id="overviewTitle">Vue générale</h2></div>
+        <div class="stat-grid overview-pairs" id="overviewGrid">
+          <a class="stat-card stat-card-link" href="developers.html"><div class="value" id="developersCount">0</div><div class="label">Nombre de développeurs</div></a>
+          <a class="stat-card stat-card-link" href="publications.html"><div class="value" id="usersCount">0</div><div class="label">Nombre d’utilisateurs</div></a>
+          <a class="stat-card stat-card-link" href="developers.html"><div class="value" id="developersWithoutProjects">0</div><div class="label">Développeurs sans projet</div></a>
+          <a class="stat-card stat-card-link" href="visitor-analytics.html"><div class="value" id="visitorsCount">0</div><div class="label">Visiteurs</div></a>
+          <a class="stat-card stat-card-link" href="publications.html?status=PUBLIE"><div class="value" id="publishedCount">0</div><div class="label">Projets publiés</div></a>
+          <a class="stat-card stat-card-link" href="publications.html?status=EN_ATTENTE"><div class="value" id="pendingCount">0</div><div class="label">En attente</div></a>
+          <a class="stat-card stat-card-link" href="publications.html?type=PWA"><div class="value" id="pwaCount">0</div><div class="label">PWA</div></a>
+          <a class="stat-card stat-card-link" href="publications.html?type=WEB"><div class="value" id="webCount">0</div><div class="label">Site WEB</div></a>
           <a class="stat-card stat-card-link" href="publications.html?status=REJETE"><div class="value" id="rejectedCount">0</div><div class="label">Projets rejetés</div></a>
           <a class="stat-card stat-card-link" href="publications.html?status=SUSPENDU"><div class="value" id="suspendedCount">0</div><div class="label">Projets suspendus</div></a>
         </div>
       </section>
-
+      <section class="dashboard-section" aria-labelledby="activityTitle">
+        <div class="section-heading"><h2 id="activityTitle">Activité</h2><a href="visitor-analytics.html" class="section-link">Données visiteurs</a></div>
+        <div class="stat-grid">
+          <a class="stat-card stat-card-link" href="visitor-analytics.html"><div class="value" id="visitorsToday">0</div><div class="label">Visiteurs aujourd’hui</div></a>
+          <a class="stat-card stat-card-link" href="developers.html"><div class="value" id="newDevelopers">0</div><div class="label">Nouveaux développeurs (7 jours)</div></a>
+          <a class="stat-card stat-card-link" href="developers.html"><div class="value" id="activeDevelopers">0</div><div class="label">Développeurs actifs (7 jours)</div></a>
+          <a class="stat-card stat-card-link" href="visitor-analytics.html"><div class="value" id="developerLogins">0</div><div class="label">Connexions développeurs aujourd’hui</div></a>
+          <a class="stat-card stat-card-link" href="project-analytics.html"><div class="value" id="generalProjectVisits">0</div><div class="label">Visites de fiches projets</div></a>
+          <a class="stat-card stat-card-link" href="project-analytics.html"><div class="value" id="generalVisitClicks">0</div><div class="label">Clics sur Visiter</div></a>
+          <a class="stat-card stat-card-link" href="project-analytics.html"><div class="value" id="generalInstalls">0</div><div class="label">Clics sur Installer</div></a>
+          <a class="stat-card stat-card-link" href="reports.html"><div class="value" id="openReports">0</div><div class="label">Signalements ouverts</div></a>
+        </div>
+      </section>
       <section class="dashboard-section" aria-labelledby="installTitle">
         <div class="section-heading">
           <div><h2 id="installTitle">Installations de WEB STORE</h2><p>Seules les installations confirmées sont comptabilisées, séparément pour chaque espace.</p></div>
@@ -159,43 +143,24 @@
 
   function renderStats(stats) {
     const values = {
-      generalVisitors: stats.visitors_count,
-      visitorsToday: stats.visitors_today,
-      generalProjectVisits: stats.total_project_visits,
-      generalVisitClicks: stats.total_visit_clicks,
-      generalInstalls: stats.total_installs,
-      webCount: stats.web_count,
-      pwaCount: stats.pwa_count,
-      rejectedCount: stats.rejected_count,
-      suspendedCount: stats.suspended_count,
-      pwaInstallationsUser: stats.pwa_installations_user,
-      pwaInstallationsDev: stats.pwa_installations_dev,
-      pushSubscribersAnonymous: stats.push_subscribers_anonymous,
-      pushSubscribersAccounts: stats.push_subscribers_accounts,
-      pushSubscribersTotal: stats.push_subscribers_total
+      developersCount:stats.developers_count, usersCount:stats.users_count,
+      developersWithoutProjects:stats.developers_without_projects, visitorsCount:stats.visitors_count,
+      publishedCount:stats.published_count, pendingCount:stats.pending_count,
+      pwaCount:stats.pwa_count, webCount:stats.web_count,
+      rejectedCount:stats.rejected_count, suspendedCount:stats.suspended_count,
+      visitorsToday:stats.visitors_today, newDevelopers:stats.developers_new_7d,
+      activeDevelopers:stats.developers_active_7d, developerLogins:stats.logins_today,
+      generalProjectVisits:stats.total_project_visits, generalVisitClicks:stats.total_visit_clicks,
+      generalInstalls:stats.total_installs, openReports:stats.open_reports_count,
+      pwaInstallationsUser:stats.pwa_installations_user, pwaInstallationsDev:stats.pwa_installations_dev,
+      pushSubscribersAnonymous:stats.push_subscribers_anonymous,
+      pushSubscribersAccounts:stats.push_subscribers_accounts, pushSubscribersTotal:stats.push_subscribers_total
     };
-    Object.entries(values).forEach(([id, value]) => setText(id, value));
-
-    const overview = [
-      {value:stats.developers_count,label:"Développeurs",href:"developers.html"},
-      {value:stats.published_count,label:"Projets publiés",href:"publications.html?status=PUBLIE"},
-      {value:stats.pending_count,label:"En attente de modération",href:"publications.html?status=EN_ATTENTE"},
-      {value:stats.open_reports_count,label:"Signalements ouverts",href:"reports.html"},
-      {value:stats.developers_without_projects,label:"Développeurs sans projet publié",href:"developers.html"},
-      {value:stats.developers_new_7d,label:"Nouveaux développeurs (7 jours)",href:"developers.html"},
-      {value:stats.developers_active_7d,label:"Développeurs actifs (7 jours)",href:"developers.html"},
-      {value:stats.logins_today,label:"Connexions développeurs aujourd’hui",href:"visitor-analytics.html"}
-    ];
-    const grid = document.getElementById("overviewGrid");
-    if (grid) grid.innerHTML = overview.map(cardHtml).join("");
-
-    const pendingList = document.getElementById("pendingList");
-    if (pendingList && Array.isArray(stats.pending_projects) && stats.pending_projects.length) {
-      pendingList.className = "pending-list";
-      pendingList.innerHTML = stats.pending_projects.map(p =>
-        '<div class="pending-row"><span>' + escapeHtml(p.name) + ' — ' + escapeHtml(p.developer_name) +
-        '</span><a class="link-action" href="publication-detail.html?id=' + encodeURIComponent(p.id) + '">Examiner</a></div>'
-      ).join("");
+    Object.entries(values).forEach(([id,value])=>setText(id,value));
+    const pendingList=document.getElementById("pendingList");
+    if(pendingList&&Array.isArray(stats.pending_projects)&&stats.pending_projects.length){
+      pendingList.className="pending-list";
+      pendingList.innerHTML=stats.pending_projects.map(p=>'<div class="pending-row"><span>'+escapeHtml(p.name)+' — '+escapeHtml(p.developer_name)+'</span><a class="link-action" href="publication-detail.html?id='+encodeURIComponent(p.id)+'">Examiner</a></div>').join("");
     }
   }
 
