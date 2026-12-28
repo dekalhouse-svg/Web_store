@@ -36,4 +36,41 @@
   window.addEventListener("beforeinstallprompt",event=>{event.preventDefault();installEvent=event;show();});
   window.addEventListener("appinstalled",()=>{installEvent=null;close();});
   if("serviceWorker"in navigator){window.addEventListener("load",()=>{const sw=location.pathname.includes("/pages/")?"../service-worker.js":"./service-worker.js";navigator.serviceWorker.register(sw,{updateViaCache:"none"}).catch(()=>{});});}
+  // Invitation non intrusive aux notifications, pour visiteurs et applications installées.
+  function initPushInvitation(){
+    if(!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) return;
+    if(Notification.permission==="granted" || Notification.permission==="denied") return;
+    try{ if(Number(localStorage.getItem("ws_push_invite_snooze")||0)>Date.now()) return; }catch(_){}
+    const box=document.createElement("aside");
+    box.className="ws-push-invite";
+    box.innerHTML='<div><strong>Restez informé avec WEB STORE</strong><p>Recevez les nouveautés et annonces importantes.</p></div><div class="ws-push-actions"><button type="button" class="ws-push-later">Plus tard</button><button type="button" class="ws-push-enable">Activer</button></div>';
+    const style=document.createElement("style");
+    style.textContent=".ws-push-invite{position:fixed;z-index:99990;left:14px;right:14px;bottom:82px;max-width:460px;margin:auto;padding:16px;background:#fff;color:#17211b;border:1px solid #e2e8f0;border-radius:14px;box-shadow:0 12px 38px #0002;font:14px Arial,sans-serif}.ws-push-invite p{margin:5px 0 12px;color:#64748b;font-size:12px;line-height:1.45}.ws-push-actions{display:flex;justify-content:flex-end;gap:8px}.ws-push-actions button{border-radius:8px;padding:10px 14px;font-weight:600;border:1px solid #dbe3dd;background:#fff;color:#334155}.ws-push-actions .ws-push-enable{background:#12813b;color:#fff;border-color:#12813b}";
+    document.head.appendChild(style);document.body.appendChild(box);
+    const close=()=>box.remove();
+    box.querySelector(".ws-push-later").addEventListener("click",()=>{try{localStorage.setItem("ws_push_invite_snooze",String(Date.now()+7*86400000));}catch(_){}close();});
+    box.querySelector(".ws-push-enable").addEventListener("click",async()=>{
+      const button=box.querySelector(".ws-push-enable");button.disabled=true;
+      try{
+        const permission=await Notification.requestPermission();
+        if(permission!=="granted"){close();return;}
+        const api=(window.WEBSTORE_API_BASE_URL||"https://web-store-back.onrender.com/api").replace(/\/+$/,"");
+        const keyResponse=await fetch(api+"/push/public-key/");
+        const keyData=await keyResponse.json();
+        const publicKey=keyData&&keyData.data&&keyData.data.public_key;
+        if(!keyResponse.ok||!publicKey) throw new Error("Service push indisponible");
+        const registration=await navigator.serviceWorker.ready;
+        const toBytes=value=>{const padding="=".repeat((4-value.length%4)%4);const base=(value+padding).replace(/-/g,"+").replace(/_/g,"/");return Uint8Array.from(atob(base),c=>c.charCodeAt(0));};
+        let subscriberId=localStorage.getItem("ws_push_subscriber_id");
+        if(!subscriberId){subscriberId=crypto.randomUUID?crypto.randomUUID():"ws-"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2)+Math.random().toString(36).slice(2);localStorage.setItem("ws_push_subscriber_id",subscriberId);}
+        let subscription=await registration.pushManager.getSubscription();
+        if(!subscription) subscription=await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:toBytes(publicKey)});
+        const payload=subscription.toJSON();
+        const saved=await fetch(api+"/push/subscriptions/",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({app:"dev",subscriber_id:subscriberId,endpoint:payload.endpoint,keys:payload.keys})});
+        if(!saved.ok) throw new Error("Enregistrement impossible");
+        close();
+      }catch(_){button.disabled=false;button.textContent="Réessayer";}
+    });
+  }
+  window.addEventListener("load",()=>setTimeout(initPushInvitation,1800));
 })();
