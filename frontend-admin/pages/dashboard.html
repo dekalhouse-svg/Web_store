@@ -4,19 +4,21 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Dashboard — WEB STORE Admin</title>
-<meta name="theme-color" content="#0B0B0F">
+<meta name="theme-color" content="#F3F6F4">
 <link rel="manifest" href="../manifest.json">
 <link rel="icon" href="../icons/icon-192.png">
 <link rel="stylesheet" href="../css/style.css">
 </head>
 <body>
 <div class="app-shell">
-
   <aside class="sidebar" id="sidebar">
     <div class="sidebar-logo">WEB STORE<strong>ADMIN</strong></div>
-    <nav class="sidebar-nav">
+    <nav class="sidebar-nav" aria-label="Navigation administration">
       <a href="dashboard.html" class="active">Vue générale</a>
-      <a href="project-analytics.html">Performances projets</a><a href="visits.html">Visites</a><a href="category-relations.html">Catégories voisines</a><a href="visitor-analytics.html">Données visiteurs</a>
+      <a href="project-analytics.html">Performances projets</a>
+      <a href="visits.html">Visites</a>
+      <a href="category-relations.html">Catégories voisines</a>
+      <a href="visitor-analytics.html">Données visiteurs</a>
       <a href="developers.html">Développeurs</a>
       <a href="publications.html">Publications</a>
       <a href="messages.html" data-webstore-messages="admin">Messages</a>
@@ -28,51 +30,110 @@
   </aside>
 
   <div class="content">
-    <div class="topbar">
-      <button class="menu-toggle" id="menuToggle">☰</button>
+    <header class="topbar">
+      <button class="menu-toggle" id="menuToggle" aria-label="Ouvrir le menu" aria-controls="sidebar" aria-expanded="false">☰</button>
       <div class="topbar-title">Vue générale</div>
-      <div></div>
-    </div>
+      <span class="dashboard-status">Administration</span>
+    </header>
 
-    <div class="page">
-      <div class="stat-grid" id="statGrid">
-        <div class="stat-card"><div class="value">0</div><div class="label">Développeurs</div></div>
-        <div class="stat-card"><div class="value">0</div><div class="label">utilisateurs enregistrés</div></div>
-        <div class="stat-card"><div class="value">0</div><div class="label">Projets publiés</div></div>
-        <div class="stat-card"><div class="value">0</div><div class="label">En attente de modération</div></div>
-        <div class="stat-card"><div class="value">0</div><div class="label">Signalements ouverts</div></div>
-      </div>
+    <main class="page dashboard-page">
+      <section class="page-intro">
+        <h1>Vue générale</h1>
+        <p>Un aperçu clair de l’activité de WEB STORE, de ses projets, de ses visiteurs et de ses installations.</p>
+      </section>
 
-      <div class="stat-grid">
-        <div class="stat-card"><div class="value">0</div><div class="label">Projets WEB</div></div>
-        <div class="stat-card"><div class="value">0</div><div class="label">Projets PWA</div></div>
-        <div class="stat-card"><div class="value">0</div><div class="label">Projets rejetés</div></div>
-        <div class="stat-card"><div class="value">0</div><div class="label">Projets suspendus</div></div>
-      </div>
+      <section class="dashboard-section" aria-labelledby="overviewTitle">
+        <div class="section-heading">
+          <div><h2 id="overviewTitle">Vue d’ensemble</h2><p>État actuel de la plateforme</p></div>
+          <a href="developers.html" class="section-link">Gérer la plateforme</a>
+        </div>
+        <div class="stat-grid" id="overviewGrid">
+          <a class="stat-card stat-card-link" href="developers.html"><div class="value">0</div><div class="label">Développeurs</div></a>
+          <a class="stat-card stat-card-link" href="publications.html?status=PUBLIE"><div class="value">0</div><div class="label">Projets publiés</div></a>
+          <a class="stat-card stat-card-link" href="publications.html?status=EN_ATTENTE"><div class="value">0</div><div class="label">En attente de modération</div></a>
+          <a class="stat-card stat-card-link" href="reports.html"><div class="value">0</div><div class="label">Signalements ouverts</div></a>
+          <a class="stat-card stat-card-link" href="developers.html"><div class="value">0</div><div class="label">Développeurs sans projet publié</div></a>
+          <a class="stat-card stat-card-link" href="developers.html"><div class="value">0</div><div class="label">Nouveaux développeurs (7 jours)</div></a>
+          <a class="stat-card stat-card-link" href="developers.html"><div class="value">0</div><div class="label">Développeurs actifs (7 jours)</div></a>
+          <a class="stat-card stat-card-link" href="visitor-analytics.html"><div class="value">0</div><div class="label">Connexions développeurs aujourd’hui</div></a>
+        </div>
+      </section>
 
-      <div class="card">
-        <div class="card-header"><h2>Activité des visiteurs</h2></div>
+      <section class="dashboard-section" aria-labelledby="activityTitle">
+        <div class="section-heading">
+          <div><h2 id="activityTitle">Visiteurs et activité</h2><p>Les visiteurs sont les personnes qui consultent la plateforme. Les utilisateurs désignent ici l’espace utilisateur, pas des comptes inscrits.</p></div>
+          <a href="visitor-analytics.html" class="section-link">Données visiteurs</a>
+        </div>
         <div class="stat-grid">
-          <a class="stat-card stat-card-link" href="visitor-analytics.html"><div class="value" id="generalVisitors">0</div><div class="label">Visiteurs uniques</div><span class="stat-card-arrow" aria-hidden="true"></span></a>
-          <a class="stat-card stat-card-link" href="project-analytics.html"><div class="value" id="generalProjectVisits">0</div><div class="label">Visites de fiches</div><span class="stat-card-arrow" aria-hidden="true"></span></a>
-          <a class="stat-card stat-card-link" href="project-analytics.html"><div class="value" id="generalVisitClicks">0</div><div class="label">Clics « Visiter »</div><span class="stat-card-arrow" aria-hidden="true"></span></a>
-          <a class="stat-card stat-card-link" href="project-analytics.html"><div class="value" id="generalInstalls">0</div><div class="label">Clics sur « Installer » (projets)</div><span class="stat-card-arrow" aria-hidden="true"></span></a>
+          <a class="stat-card stat-card-link" href="visitor-analytics.html"><div class="value" id="generalVisitors">0</div><div class="label">Visiteurs uniques enregistrés</div></a>
+          <a class="stat-card stat-card-link" href="visitor-analytics.html"><div class="value" id="visitorsToday">0</div><div class="label">Visiteurs aujourd’hui</div></a>
+          <a class="stat-card stat-card-link" href="project-analytics.html"><div class="value" id="generalProjectVisits">0</div><div class="label">Visites de fiches projets</div></a>
+          <a class="stat-card stat-card-link" href="project-analytics.html"><div class="value" id="generalVisitClicks">0</div><div class="label">Clics sur « Visiter »</div></a>
+          <a class="stat-card stat-card-link" href="project-analytics.html"><div class="value" id="generalInstalls">0</div><div class="label">Clics sur « Installer » des projets</div></a>
         </div>
-        <div class="stat-grid" style="margin-top:12px">
-          <div class="stat-card"><div class="value" id="pwaInstallationsTotal">0</div><div class="label">Installations confirmées WEB STORE</div></div>
-          <div class="stat-card"><div class="value" id="pwaInstallationsUser">0</div><div class="label">Installations espace utilisateur</div></div>
-          <div class="stat-card"><div class="value" id="pwaInstallationsDev">0</div><div class="label">Installations espace développeur</div></div>
-          <div class="stat-card"><div class="value" id="pushSubscribersTotal">0</div><div class="label">Abonnés aux notifications</div></div>
-          <div class="stat-card"><div class="value" id="pushSubscribersAnonymous">0</div><div class="label">Visiteurs abonnés</div></div>
-          <div class="stat-card"><div class="value" id="pushSubscribersAccounts">0</div><div class="label">Comptes abonnés</div></div>
-        </div>
-      </div>
+      </section>
 
-      <div class="card">
-        <div class="card-header"><h2>À examiner</h2><span style="font-size:11px;color:var(--color-text-muted)">Projets en attente de validation</span></div>
+      <section class="dashboard-section" aria-labelledby="projectsTitle">
+        <div class="section-heading">
+          <div><h2 id="projectsTitle">Projets</h2><p>Répartition des projets selon leur type et leur statut.</p></div>
+          <a href="publications.html" class="section-link">Voir les publications</a>
+        </div>
+        <div class="stat-grid">
+          <a class="stat-card stat-card-link" href="publications.html?type=WEB"><div class="value" id="webCount">0</div><div class="label">Projets WEB</div></a>
+          <a class="stat-card stat-card-link" href="publications.html?type=PWA"><div class="value" id="pwaCount">0</div><div class="label">Projets PWA</div></a>
+          <a class="stat-card stat-card-link" href="publications.html?status=REJETE"><div class="value" id="rejectedCount">0</div><div class="label">Projets rejetés</div></a>
+          <a class="stat-card stat-card-link" href="publications.html?status=SUSPENDU"><div class="value" id="suspendedCount">0</div><div class="label">Projets suspendus</div></a>
+        </div>
+      </section>
+
+      <section class="dashboard-section" aria-labelledby="installTitle">
+        <div class="section-heading">
+          <div><h2 id="installTitle">Installations de WEB STORE</h2><p>Seules les installations confirmées sont comptabilisées, séparément pour chaque espace.</p></div>
+        </div>
+        <div class="stat-grid installation-grid">
+          <div class="stat-card installation-card"><div class="value" id="pwaInstallationsUser">0</div><div class="label">Installations — espace utilisateurs</div></div>
+          <div class="stat-card installation-card"><div class="value" id="pwaInstallationsDev">0</div><div class="label">Installations — espace développeurs</div></div>
+        </div>
+      </section>
+
+      <section class="dashboard-section" id="notifications" aria-labelledby="notificationsTitle">
+        <div class="section-heading">
+          <div><h2 id="notificationsTitle">Notifications</h2><p>Abonnements enregistrés pour recevoir les annonces de WEB STORE.</p></div>
+        </div>
+        <div class="stat-grid notification-grid">
+          <a class="stat-card stat-card-link notification-stat" href="#pushBroadcastForm">
+            <div class="value" id="pushSubscribersAnonymous">0</div>
+            <div class="label">Visiteurs abonnés (sans compte)</div>
+            <span class="card-hint">Accéder à l’envoi</span>
+          </a>
+          <a class="stat-card stat-card-link notification-stat" href="#pushBroadcastForm">
+            <div class="value" id="pushSubscribersAccounts">0</div>
+            <div class="label">Comptes développeurs abonnés</div>
+            <span class="card-hint">Accéder à l’envoi</span>
+          </a>
+          <a class="stat-card stat-card-link notification-stat" href="#pushBroadcastForm">
+            <div class="value" id="pushSubscribersTotal">0</div>
+            <div class="label">Total des abonnements</div>
+            <span class="card-hint">Accéder à l’envoi</span>
+          </a>
+        </div>
+
+        <div class="card push-card" id="pushBroadcastPanel">
+          <div class="card-header"><div><h2>Envoyer une notification</h2><p class="card-description">Le message sera envoyé aux visiteurs et développeurs qui ont accepté les notifications.</p></div></div>
+          <form id="pushBroadcastForm" class="push-form">
+            <div class="field"><label for="pushTitle">Titre de la notification</label><input id="pushTitle" name="title" maxlength="100" required placeholder="Ex. Nouvelle mise à jour WEB STORE"></div>
+            <div class="field"><label for="pushBody">Message</label><textarea id="pushBody" name="body" rows="3" maxlength="240" required placeholder="Écrivez votre annonce…"></textarea></div>
+            <div class="field"><label for="pushUrl">Lien à ouvrir au clic (facultatif)</label><input id="pushUrl" name="url" type="text" placeholder="/ ou https://web-store.site/"></div>
+            <div class="push-actions"><button class="btn btn-inline" id="pushSendButton" type="submit">Envoyer la notification</button><span id="pushResult" class="push-result" role="status" aria-live="polite"></span></div>
+          </form>
+        </div>
+      </section>
+
+      <section class="dashboard-section card pending-card">
+        <div class="card-header"><div><h2>À examiner</h2><p class="card-description">Projets en attente de validation.</p></div><a href="publications.html?status=EN_ATTENTE" class="section-link">Tout voir</a></div>
         <div id="pendingList" class="empty-state">Aucun projet en attente.</div>
-      </div>
-    </div>
+      </section>
+    </main>
   </div>
 </div>
 
@@ -85,87 +146,100 @@
   async function loadDashboard() {
     try {
       const stats = await WebStoreAdminAPI.getDashboardStats();
-      renderStats(stats);
+      renderStats(stats || {});
     } catch (err) {
       console.warn("Statistiques indisponibles :", err.message);
     }
   }
 
+  function setText(id, value) {
+    const element = document.getElementById(id);
+    if (element) element.textContent = value ?? 0;
+  }
+
   function renderStats(stats) {
-    const row1 = [
-      { value: stats.developers_count ?? 0, label: "Développeurs", href: "developers.html" },
-      { value: stats.developers_without_projects ?? 0, label: "Sans projet publié", href: "developers.html" },
-      { value: stats.developers_new_7d ?? 0, label: "Nouveaux développeurs (7 jours)", href: "developers.html" },
-      { value: stats.developers_active_7d ?? 0, label: "Développeurs actifs (7 jours)", href: "developers.html" },
-      { value: stats.logins_today ?? 0, label: "Connexions aujourd’hui", href: "visitor-analytics.html" },
-      { value: stats.visitors_today ?? 0, label: "Visiteurs aujourd’hui", href: "visitor-analytics.html" },
-      { value: stats.published_count ?? 0, label: "Projets publiés", href: "publications.html?status=PUBLIE" },
-      { value: stats.pending_count ?? 0, label: "En attente de modération", href: "publications.html?status=EN_ATTENTE" },
-      { value: stats.open_reports_count ?? 0, label: "Signalements ouverts", href: "reports.html" },
-      { value: stats.suspended_developers_count ?? 0, label: "Comptes développeurs suspendus", href: "suspended-developers.html" },
-    ];
-    const row2 = [
-      { value: stats.web_count ?? 0, label: "Projets WEB", href: "publications.html?type=WEB" },
-      { value: stats.pwa_count ?? 0, label: "Projets PWA", href: "publications.html?type=PWA" },
-      { value: stats.rejected_count ?? 0, label: "Projets rejetés", href: "publications.html?status=REJETE" },
-      { value: stats.suspended_count ?? 0, label: "Projets suspendus", href: "publications.html?status=SUSPENDU" },
-    ];
+    const values = {
+      generalVisitors: stats.visitors_count,
+      visitorsToday: stats.visitors_today,
+      generalProjectVisits: stats.total_project_visits,
+      generalVisitClicks: stats.total_visit_clicks,
+      generalInstalls: stats.total_installs,
+      webCount: stats.web_count,
+      pwaCount: stats.pwa_count,
+      rejectedCount: stats.rejected_count,
+      suspendedCount: stats.suspended_count,
+      pwaInstallationsUser: stats.pwa_installations_user,
+      pwaInstallationsDev: stats.pwa_installations_dev,
+      pushSubscribersAnonymous: stats.push_subscribers_anonymous,
+      pushSubscribersAccounts: stats.push_subscribers_accounts,
+      pushSubscribersTotal: stats.push_subscribers_total
+    };
+    Object.entries(values).forEach(([id, value]) => setText(id, value));
 
-    const grids = document.querySelectorAll(".stat-grid");
-    grids[0].innerHTML = row1.map(cardHtml).join("");
-    grids[1].innerHTML = row2.map(cardHtml).join("");
-
-    document.getElementById("generalVisitors").textContent = stats.visitors_count ?? 0;
-    document.getElementById("generalProjectVisits").textContent = stats.total_project_visits ?? 0;
-    document.getElementById("generalVisitClicks").textContent = stats.total_visit_clicks ?? 0;
-    document.getElementById("generalInstalls").textContent = stats.total_installs ?? 0;
-    document.getElementById("pwaInstallationsTotal").textContent = stats.pwa_installations_total ?? 0;
-    document.getElementById("pwaInstallationsUser").textContent = stats.pwa_installations_user ?? 0;
-    document.getElementById("pwaInstallationsDev").textContent = stats.pwa_installations_dev ?? 0;
-    document.getElementById("pushSubscribersTotal").textContent = stats.push_subscribers_total ?? 0;
-    document.getElementById("pushSubscribersAnonymous").textContent = stats.push_subscribers_anonymous ?? 0;
-    document.getElementById("pushSubscribersAccounts").textContent = stats.push_subscribers_accounts ?? 0;
+    const overview = [
+      {value:stats.developers_count,label:"Développeurs",href:"developers.html"},
+      {value:stats.published_count,label:"Projets publiés",href:"publications.html?status=PUBLIE"},
+      {value:stats.pending_count,label:"En attente de modération",href:"publications.html?status=EN_ATTENTE"},
+      {value:stats.open_reports_count,label:"Signalements ouverts",href:"reports.html"},
+      {value:stats.developers_without_projects,label:"Développeurs sans projet publié",href:"developers.html"},
+      {value:stats.developers_new_7d,label:"Nouveaux développeurs (7 jours)",href:"developers.html"},
+      {value:stats.developers_active_7d,label:"Développeurs actifs (7 jours)",href:"developers.html"},
+      {value:stats.logins_today,label:"Connexions développeurs aujourd’hui",href:"visitor-analytics.html"}
+    ];
+    const grid = document.getElementById("overviewGrid");
+    if (grid) grid.innerHTML = overview.map(cardHtml).join("");
 
     const pendingList = document.getElementById("pendingList");
-    if (stats.pending_projects && stats.pending_projects.length > 0) {
-      pendingList.className = "";
-      pendingList.innerHTML = stats.pending_projects
-        .map(
-          (p) => `<div style="padding:8px 0; border-bottom:1px solid var(--color-border); font-size:13px; display:flex; justify-content:space-between;">
-            <span>${escapeHtml(p.name)} — ${escapeHtml(p.developer_name)}</span>
-            <a class="link-action" href="publication-detail.html?id=${p.id}">Examiner</a>
-          </div>`
-        )
-        .join("");
+    if (pendingList && Array.isArray(stats.pending_projects) && stats.pending_projects.length) {
+      pendingList.className = "pending-list";
+      pendingList.innerHTML = stats.pending_projects.map(p =>
+        '<div class="pending-row"><span>' + escapeHtml(p.name) + ' — ' + escapeHtml(p.developer_name) +
+        '</span><a class="link-action" href="publication-detail.html?id=' + encodeURIComponent(p.id) + '">Examiner</a></div>'
+      ).join("");
     }
   }
 
-  function escapeHtml(value){return String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
-
-  function cardHtml(c) {
-    return `<a class="stat-card stat-card-link" href="${c.href || 'developers.html'}" aria-label="${c.label} : ${c.value}. Ouvrir la section"><div class="value">${c.value}</div><div class="label">${c.label}</div><span class="stat-card-arrow" aria-hidden="true"></span></a>`;
+  function escapeHtml(value) {
+    return String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   }
-  document.getElementById("pushBroadcastForm").addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const button = document.getElementById("pushSendButton");
-    const result = document.getElementById("pushResult");
-    if (!confirm("Envoyer cette notification à tous les visiteurs et développeurs abonnés ?")) return;
-    button.disabled = true;
-    result.textContent = "Envoi en cours…";
-    try {
-      const data = await WebStoreAdminAPI.broadcastPush({
-        title: document.getElementById("pushTitle").value.trim(),
-        body: document.getElementById("pushBody").value.trim(),
-        url: document.getElementById("pushUrl").value.trim() || "/"
-      });
-      result.textContent = "Traitement terminé : " + (data.accepted_by_push_service || 0) + " envois acceptés, " + (data.failed || 0) + " échecs, sur " + (data.total || 0) + " abonnements. Cela ne prouve pas la réception.";
-    } catch (error) {
-      result.textContent = error.message || "Échec de l'envoi.";
-    } finally {
-      button.disabled = false;
-    }
+
+  function cardHtml(card) {
+    return '<a class="stat-card stat-card-link" href="' + card.href + '">' +
+      '<div class="value">' + (card.value ?? 0) + '</div><div class="label">' + escapeHtml(card.label) + '</div>' +
+      '<span class="stat-card-arrow" aria-hidden="true">›</span></a>';
+  }
+
+  const pushForm = document.getElementById("pushBroadcastForm");
+  if (pushForm) {
+    pushForm.addEventListener("submit", async event => {
+      event.preventDefault();
+      const button = document.getElementById("pushSendButton");
+      const result = document.getElementById("pushResult");
+      const title = document.getElementById("pushTitle").value.trim();
+      const body = document.getElementById("pushBody").value.trim();
+      const url = document.getElementById("pushUrl").value.trim() || "/";
+      if (!title || !body) return;
+      if (!confirm("Envoyer cette notification à tous les visiteurs et développeurs abonnés ?")) return;
+      button.disabled = true;
+      result.textContent = "Envoi en cours…";
+      try {
+        const data = await WebStoreAdminAPI.broadcastPush({title, body, url});
+        result.textContent = "Traitement terminé : " + (data.accepted_by_push_service || 0) +
+          " envois acceptés, " + (data.failed || 0) + " échecs, sur " + (data.total || 0) +
+          " abonnements. Cela ne prouve pas la réception.";
+      } catch (error) {
+        result.textContent = error.message || "Échec de l’envoi.";
+      } finally {
+        button.disabled = false;
+      }
+    });
+  }
+
+  document.querySelectorAll('a[href="#pushBroadcastForm"]').forEach(link => {
+    link.addEventListener("click", () => {
+      window.setTimeout(() => document.getElementById("pushTitle")?.focus({preventScroll:true}), 350);
+    });
   });
-
 </script>
 </body>
 </html>
