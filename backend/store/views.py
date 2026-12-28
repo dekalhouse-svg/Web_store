@@ -2635,6 +2635,7 @@ def admin_dashboard(request):
                "visitors_today":Visitor.objects.filter(last_seen__date=now.date()).count(),
                "suspended_developers_count":DeveloperProfile.objects.filter(status="SUSPENDU", email_verified=True, user__is_staff=False).count(),
                "visitors_count":Visitor.objects.count(),
+               "users_count":PWAInstallation.objects.filter(app="user").count(),
                "pwa_installations_total":PWAInstallation.objects.count(),
                "pwa_installations_user":PWAInstallation.objects.filter(app="user").count(),
                "pwa_installations_dev":PWAInstallation.objects.filter(app="dev").count(),
