@@ -395,8 +395,10 @@ class Notification(models.Model):
 
 
 class PushSubscription(models.Model):
-    """Abonnement Web Push d'un navigateur/appareil pour un utilisateur connecté."""
-    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="webpush_subscriptions")
+    """Abonnement Web Push d'un utilisateur connecté ou d'un visiteur anonyme."""
+    user = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="webpush_subscriptions")
+    subscriber_id = models.CharField(max_length=64, blank=True, default="", db_index=True)
+    app = models.CharField(max_length=10, choices=[("user", "Espace utilisateur"), ("dev", "Espace développeur")], default="user", db_index=True)
     endpoint = models.URLField(max_length=2000, unique=True)
     p256dh = models.CharField(max_length=255)
     auth = models.CharField(max_length=255)
