@@ -3150,6 +3150,83 @@ def admin_developer_reactivate(request,user_id):
     p.user.is_active=True;p.user.save(update_fields=["is_active"]);p.save(update_fields=["status","suspension_reason","appeal_status","appeal_message","appealed_at"])
     return ok({"message":"Compte réactivé."})
 
+@csrf_exempt
+def public_push_public_key(request):
+    if request.method != "GET":
+        return err("Méthode non autorisée.", 405)
+    public_key = getattr(settings, "WEBPUSH_VAPID_PUBLIC_KEY", "")
+    return ok({"public_key": public_key, "configured": bool(public_key and getattr(settings, "WEBPUSH_VAPID_PRIVATE_KEY", ""))})
+
+
+@csrf_exempt
+def public_push_subscriptions(request):
+    """Abonnement push volontaire, avec ou sans compte développeur."""
+    if request.method == "DELETE":
+        body = json_body(request)
+        endpoint = str(body.get("endpoint", "")).strip()
+        if endpoint:
+            PushSubscription.objects.filter(endpoint=endpoint).delete()
+        return ok({"message": "Abonnement supprimé."})
+    if request.method != "POST":
+        return err("Méthode non autorisée.", 405)
+    body = json_body(request)
+    endpoint = str(body.get("endpoint", "")).strip()
+    keys = body.get("keys") or {}
+    p256dh, auth = str(keys.get("p256dh", "")).strip(), str(keys.get("auth", "")).strip()
+    app = str(body.get("app", "user")).strip().lower()
+    subscriber_id = str(body.get("subscriber_id", "")).strip()
+    parsed = urlsplit(endpoint)
+    host = (parsed.hostname or "").lower().rstrip(".")
+    trusted = (host == "fcm.googleapis.com" or host.endswith(".mozilla.com")
+               or host.endswith(".mozilla.org") or host.endswith(".windows.com")
+               or host.endswith(".apple.com"))
+    if (parsed.scheme != "https" or not trusted or not p256dh or not auth
+            or len(endpoint) > 2000 or app not in {"user", "dev"}
+            or not re.fullmatch(r"[A-Za-z0-9_-]{16,64}", subscriber_id)):
+        return err("Abonnement push invalide.", 400)
+    if _rate_limited(request, "public_push_subscribe", 30, 3600, identity=app):
+        return err("Trop de demandes. Réessayez plus tard.", 429)
+    user = getattr(request, "api_user", None)
+    if not user or not getattr(user, "is_authenticated", False):
+        user = None
+    PushSubscription.objects.update_or_create(
+        endpoint=endpoint,
+        defaults={"user": user, "subscriber_id": subscriber_id, "app": app,
+                  "p256dh": p256dh[:255], "auth": auth[:255],
+                  "user_agent": request.META.get("HTTP_USER_AGENT", "")[:500]},
+    )
+    return ok({"subscribed": True, "message": "Notifications activées."}, 201)
+
+
+@csrf_exempt
+@admin_only
+def admin_push_broadcast(request):
+    """Diffuse un message aux abonnements push valides, visiteurs compris."""
+    if request.method != "POST":
+        return err("Méthode non autorisée.", 405)
+    body = json_body(request)
+    title = str(body.get("title", "")).strip()[:180]
+    message = str(body.get("body", "")).strip()[:1000]
+    target_url = str(body.get("url", "/")).strip()[:500] or "/"
+    if not title or not message:
+        return err("Le titre et le message sont obligatoires.", 400)
+    if not getattr(settings, "WEBPUSH_VAPID_PRIVATE_KEY", ""):
+        return err("Le service de notifications push n'est pas configuré.", 503)
+    from types import SimpleNamespace
+    notification = SimpleNamespace(id=0, title=title, body=message, target_url=target_url)
+    subscriptions = PushSubscription.objects.all()
+    total = subscriptions.count()
+    sent = 0
+    failed = 0
+    for subscription in subscriptions.iterator():
+        if _send_web_push(subscription, notification):
+            sent += 1
+        else:
+            failed += 1
+    return ok({"total": total, "accepted_by_push_service": sent, "failed": failed,
+               "message": "Envois traités. Cela ne constitue pas une preuve de réception sur chaque appareil."})
+
+
 def _send_web_push(subscription, notification):
     """Envoie une notification push si les clés VAPID sont configurées."""
     private_key = getattr(settings, "WEBPUSH_VAPID_PRIVATE_KEY", "")
