@@ -62,6 +62,9 @@
           <div class="stat-card"><div class="value" id="pwaInstallationsTotal">0</div><div class="label">Installations confirmées WEB STORE</div></div>
           <div class="stat-card"><div class="value" id="pwaInstallationsUser">0</div><div class="label">Installations espace utilisateur</div></div>
           <div class="stat-card"><div class="value" id="pwaInstallationsDev">0</div><div class="label">Installations espace développeur</div></div>
+          <div class="stat-card"><div class="value" id="pushSubscribersTotal">0</div><div class="label">Abonnés aux notifications</div></div>
+          <div class="stat-card"><div class="value" id="pushSubscribersAnonymous">0</div><div class="label">Visiteurs abonnés</div></div>
+          <div class="stat-card"><div class="value" id="pushSubscribersAccounts">0</div><div class="label">Comptes abonnés</div></div>
         </div>
       </div>
 
@@ -119,6 +122,9 @@
     document.getElementById("pwaInstallationsTotal").textContent = stats.pwa_installations_total ?? 0;
     document.getElementById("pwaInstallationsUser").textContent = stats.pwa_installations_user ?? 0;
     document.getElementById("pwaInstallationsDev").textContent = stats.pwa_installations_dev ?? 0;
+    document.getElementById("pushSubscribersTotal").textContent = stats.push_subscribers_total ?? 0;
+    document.getElementById("pushSubscribersAnonymous").textContent = stats.push_subscribers_anonymous ?? 0;
+    document.getElementById("pushSubscribersAccounts").textContent = stats.push_subscribers_accounts ?? 0;
 
     const pendingList = document.getElementById("pendingList");
     if (stats.pending_projects && stats.pending_projects.length > 0) {
