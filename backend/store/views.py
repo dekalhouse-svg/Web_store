@@ -15,6 +15,7 @@ from django.core.validators import validate_email
 from django.core.exceptions import ValidationError
 from django.contrib.auth.models import User
 from django.conf import settings
+from django.core.cache import cache
 from django.db import transaction
 from django.db.models import Count, Q, Sum, F, Max
 from django.db.models.functions import TruncDate
@@ -565,7 +566,7 @@ def public_projects(request):
     if category: qs=qs.filter(category__iexact=category)
     try:
         page = max(1, int(request.GET.get("page", "1")))
-        page_size = min(100, max(1, int(request.GET.get("page_size", "100"))))
+        page_size = min(30, max(1, int(request.GET.get("page_size", "30"))))
     except (TypeError, ValueError):
         return err("Paramètres de pagination invalides.", 400)
     start = (page - 1) * page_size
@@ -3802,6 +3803,14 @@ def public_sponsored_campaign(request):
     if not preferred:
         return ok([])
 
+    # La réponse est personnalisée : cache isolé par visiteur et centres d'intérêt.
+    # Aucun résultat publicitaire d'un visiteur n'est partagé avec un autre.
+    interests_key = hashlib.sha256("|".join(sorted(preferred)).encode("utf-8")).hexdigest()[:16]
+    cache_key = f"ws:sponsored:v1:{visitor.pk}:{interests_key}"
+    cached_payload = cache.get(cache_key)
+    if cached_payload is not None:
+        return ok(cached_payload)
+
     now = timezone.now()
     campaigns = SponsoredCampaign.objects.select_related(
         "project", "project__developer"
@@ -3820,14 +3829,16 @@ def public_sponsored_campaign(request):
     # à expiration égale, la campagne créée le plus récemment est prioritaire.
     eligible.sort(key=lambda c: (c.ends_at is None, c.ends_at or timezone.datetime.max.replace(tzinfo=timezone.get_current_timezone()), -c.created_at.timestamp()))
     eligible = eligible[:100]
-    return ok([{
+    payload = [{
         "id": campaign.id,
         "title": campaign.title,
         "image_url": campaign.image_url,
         "image_data": api_asset_value(campaign.image_data),
         "ends_at": campaign.ends_at.isoformat() if campaign.ends_at else None,
         "project": project_list_public(campaign.project),
-    } for campaign in eligible])
+    } for campaign in eligible]
+    cache.set(cache_key, payload, timeout=3600)
+    return ok(payload)
 
 
 @csrf_exempt
