@@ -2638,6 +2638,9 @@ def admin_dashboard(request):
                "pwa_installations_total":PWAInstallation.objects.count(),
                "pwa_installations_user":PWAInstallation.objects.filter(app="user").count(),
                "pwa_installations_dev":PWAInstallation.objects.filter(app="dev").count(),
+               "push_subscribers_total":PushSubscription.objects.count(),
+               "push_subscribers_anonymous":PushSubscription.objects.filter(user__isnull=True).count(),
+               "push_subscribers_accounts":PushSubscription.objects.filter(user__isnull=False).count(),
                "published_count":qs.filter(status="PUBLIE").count(),
                "pending_count":pending.count(),"open_reports_count":Report.objects.filter(status="OUVERT").count()+CommentReport.objects.filter(status="OUVERT").count(),
                "web_count":qs.filter(type="WEB").count(),"pwa_count":qs.filter(type="PWA").count(),
@@ -3384,6 +3387,7 @@ def dev_push_subscriptions(request):
             endpoint=endpoint,
             defaults={
                 "user": request.api_user,
+                "app": "dev",
                 "p256dh": p256dh[:255],
                 "auth": auth[:255],
                 "user_agent": request.META.get("HTTP_USER_AGENT", "")[:500],
