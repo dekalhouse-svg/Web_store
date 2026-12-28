@@ -37,13 +37,7 @@
     </header>
 
     <main class="page dashboard-page">
-      <section class="page-intro">
-        <h1>Vue générale</h1>
-        <p>Un aperçu clair de l’activité de WEB STORE, de ses projets, de ses visiteurs et de ses installations.</p>
-      </section>
-
-      <section class="dashboard-section" aria-labelledby="overviewTitle">
-        <div class="section-heading"><h2 id="overviewTitle">Vue générale</h2></div>
+      <section class="dashboard-section" aria-label="Indicateurs principaux">
         <div class="stat-grid overview-pairs" id="overviewGrid">
           <a class="stat-card stat-card-link" href="developers.html"><div class="value" id="developersCount">0</div><div class="label">Nombre de développeurs</div></a>
           <a class="stat-card stat-card-link" href="publications.html"><div class="value" id="usersCount">0</div><div class="label">Nombre d’utilisateurs</div></a>
@@ -87,23 +81,18 @@
         <div class="stat-grid notification-grid">
           <a class="stat-card stat-card-link notification-stat" href="#pushBroadcastForm">
             <div class="value" id="pushSubscribersAnonymous">0</div>
-            <div class="label">Visiteurs abonnés (sans compte)</div>
-            <span class="card-hint">Accéder à l’envoi</span>
-          </a>
-          <a class="stat-card stat-card-link notification-stat" href="#pushBroadcastForm">
-            <div class="value" id="pushSubscribersAccounts">0</div>
-            <div class="label">Comptes développeurs abonnés</div>
+            <div class="label">Visiteurs abonnés</div>
             <span class="card-hint">Accéder à l’envoi</span>
           </a>
           <a class="stat-card stat-card-link notification-stat" href="#pushBroadcastForm">
             <div class="value" id="pushSubscribersTotal">0</div>
-            <div class="label">Total des abonnements</div>
+            <div class="label">Total visiteurs et utilisateurs</div>
             <span class="card-hint">Accéder à l’envoi</span>
           </a>
         </div>
 
         <div class="card push-card" id="pushBroadcastPanel">
-          <div class="card-header"><div><h2>Envoyer une notification</h2><p class="card-description">Le message sera envoyé aux visiteurs et développeurs qui ont accepté les notifications.</p></div></div>
+          <div class="card-header"><h2>Envoyer une notification</h2></div>
           <form id="pushBroadcastForm" class="push-form">
             <div class="field"><label for="pushTitle">Titre de la notification</label><input id="pushTitle" name="title" maxlength="100" required placeholder="Ex. Nouvelle mise à jour WEB STORE"></div>
             <div class="field"><label for="pushBody">Message</label><textarea id="pushBody" name="body" rows="3" maxlength="240" required placeholder="Écrivez votre annonce…"></textarea></div>
@@ -154,7 +143,7 @@
       generalInstalls:stats.total_installs, openReports:stats.open_reports_count,
       pwaInstallationsUser:stats.pwa_installations_user, pwaInstallationsDev:stats.pwa_installations_dev,
       pushSubscribersAnonymous:stats.push_subscribers_anonymous,
-      pushSubscribersAccounts:stats.push_subscribers_accounts, pushSubscribersTotal:stats.push_subscribers_total
+      pushSubscribersTotal:stats.push_subscribers_total
     };
     Object.entries(values).forEach(([id,value])=>setText(id,value));
     const pendingList=document.getElementById("pendingList");
@@ -184,7 +173,7 @@
       const body = document.getElementById("pushBody").value.trim();
       const url = document.getElementById("pushUrl").value.trim() || "/";
       if (!title || !body) return;
-      if (!confirm("Envoyer cette notification à tous les visiteurs et développeurs abonnés ?")) return;
+      if (!confirm("Envoyer cette notification aux visiteurs et utilisateurs abonnés ?")) return;
       button.disabled = true;
       result.textContent = "Envoi en cours…";
       try {
