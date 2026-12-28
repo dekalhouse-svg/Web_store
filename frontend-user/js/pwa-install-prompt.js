@@ -58,7 +58,7 @@
         const api=(window.WEBSTORE_API_BASE_URL||"https://web-store-back.onrender.com/api").replace(/\/+$/,"");
         const keyResponse=await fetch(api+"/push/public-key/");
         const keyData=await keyResponse.json();
-        const publicKey=keyData&&keyData.data&&keyData.data.public_key;
+        const publicKey=keyData&&keyData.public_key;
         if(!keyResponse.ok||!publicKey) throw new Error("Service push indisponible");
         const registration=await navigator.serviceWorker.ready;
         const toBytes=value=>{const padding="=".repeat((4-value.length%4)%4);const base=(value+padding).replace(/-/g,"+").replace(/_/g,"/");return Uint8Array.from(atob(base),c=>c.charCodeAt(0));};
