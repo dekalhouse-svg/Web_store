@@ -696,3 +696,15 @@ th,td{border-color:#E1E8E3!important}tbody tr:hover{background:#F6FAF7!important
   .installation-grid, .notification-grid { grid-template-columns: 1fr !important; }
   .dashboard-status { display: none; }
 }
+
+
+/* Vue générale : statistiques alignées par paires */
+.dashboard-page .page-intro p,.dashboard-page .section-heading > div p { display:none; }
+.overview-pairs { grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.overview-pairs .stat-card { min-height:104px; display:flex; flex-direction:column; justify-content:center; }
+.overview-pairs .stat-card .value { font-size:27px; }
+@media(max-width:600px) {
+ .overview-pairs { grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px; }
+ .overview-pairs .stat-card { min-height:92px; padding:12px; }
+ .overview-pairs .stat-card .value { font-size:23px; }
+}
