@@ -132,6 +132,7 @@ function isAuthenticated() {
       request(`/admin/developers/${id}/messages/`, { method: "POST", body: JSON.stringify(payload) }),
     sendMessageToAllDevelopers: (payload) =>
       request("/admin/developers/messages/all/", { method: "POST", body: JSON.stringify(payload) }),
+    broadcastPush: (payload) => request("/admin/push/broadcast/", { method: "POST", body: JSON.stringify(payload) }),
     getMessages: (box = "inbox") => getAllPages(`/admin/messages/?box=${encodeURIComponent(box)}`),
     getMessage: (id) => request(`/admin/messages/${id}/`),
     markMessageRead: (id) => request(`/admin/messages/${id}/`, { method: "PATCH", body: JSON.stringify({ read: true }) }),
