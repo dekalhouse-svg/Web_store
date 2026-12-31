@@ -2628,7 +2628,7 @@ def admin_dashboard(request):
     now = timezone.now()
     devs = DeveloperProfile.objects.filter(email_verified=True, user__is_staff=False)
     seven_days_ago = now - timedelta(days=7)
-    visitor_period = Visitor.objects.filter(last_seen__gte=seven_days_ago)
+    visitor_period = Visitor.objects.filter(visits__created_at__gte=seven_days_ago).distinct()
     new_visitors_7d = visitor_period.filter(first_seen__gte=seven_days_ago).count()
     returning_visitors_7d = visitor_period.exclude(first_seen__gte=seven_days_ago).count()
     active_dev_ids_7d = UserLoginEvent.objects.filter(
@@ -2832,7 +2832,13 @@ def admin_visitor_analytics(request):
     until = locals().get("until", now)
     if since:
         activities = activities.filter(created_at__gte=since, created_at__lte=until)
-        visitors = visitors.filter(last_seen__gte=since, last_seen__lte=until)
+        # L'activité est déterminée par les visites réellement faites dans la période,
+        # pas par last_seen (qui peut avoir été actualisé après la période).
+        visitors = visitors.filter(
+            visits__created_at__gte=since, visits__created_at__lte=until
+        ).distinct()
+    else:
+        visitors = visitors.filter(visits__isnull=False).distinct()
 
     total_activities = activities.count()
     searches = activities.filter(activity_type="search")
