@@ -17,7 +17,7 @@ from django.contrib.auth.models import User
 from django.conf import settings
 from django.core.cache import cache
 from django.db import transaction
-from django.db.models import Count, Q, Sum, F, Max
+from django.db.models import Count, Q, Sum, F, Max, Min
 from django.db.models.functions import TruncDate
 from django.utils import timezone
 from django.utils.text import slugify
@@ -2878,12 +2878,13 @@ def admin_visitor_analytics(request):
             user_id__in=active_developer_ids
         ).count()
     else:
-        # Depuis le début : comptes dont la première visite développeur est enregistrée.
+        # Depuis le début : première visite enregistrée le jour de l'inscription.
+        first_dev_visit_ids = UserLoginEvent.objects.filter(kind="dev_visit").values("user_id").annotate(
+            first_visit=Min("created_at")
+        ).filter(first_visit__date=F("user__date_joined__date")).values("user_id")
         new_developers_count = DeveloperProfile.objects.filter(
-            email_verified=True, user__is_staff=False,
-            user__date_joined__date=F("user__login_events__created_at__date"),
-            user_id__in=active_developer_ids
-        ).distinct().count()
+            email_verified=True, user__is_staff=False, user_id__in=first_dev_visit_ids
+        ).count()
     returning_developers_count = max(0, active_developers_count - new_developers_count)
 
     new_visitor_ids = set(visitor_new_qs.values_list("pk", flat=True))
