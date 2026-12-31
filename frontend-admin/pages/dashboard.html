@@ -55,8 +55,11 @@
         <div class="section-heading"><h2 id="activityTitle">Activité</h2><a href="visitor-analytics.html" class="section-link">Données visiteurs</a></div>
         <div class="stat-grid">
           <a class="stat-card stat-card-link" href="visitor-analytics.html"><div class="value" id="visitorsToday">0</div><div class="label">Visiteurs aujourd’hui</div></a>
-          <a class="stat-card stat-card-link" href="developers.html"><div class="value" id="newDevelopers">0</div><div class="label">Nouveaux développeurs (7 jours)</div></a>
-          <a class="stat-card stat-card-link" href="developers.html"><div class="value" id="activeDevelopers">0</div><div class="label">Développeurs actifs (7 jours)</div></a>
+          <a class="stat-card stat-card-link" href="developers.html"><div class="value" id="newDevelopers">0</div><div class="label">Nouveaux inscrits (7 jours)</div></a>
+          <a class="stat-card stat-card-link" href="visitor-analytics.html"><div class="value" id="newActiveDevelopers">0</div><div class="label">Nouveaux développeurs actifs (7 jours)</div></a>
+          <a class="stat-card stat-card-link" href="visitor-analytics.html"><div class="value" id="returningDevelopers">0</div><div class="label">Anciens développeurs revenus (7 jours)</div></a>
+          <a class="stat-card stat-card-link" href="visitor-analytics.html"><div class="value" id="newVisitors7d">0</div><div class="label">Nouveaux visiteurs (7 jours)</div></a>
+          <a class="stat-card stat-card-link" href="visitor-analytics.html"><div class="value" id="returningVisitors7d">0</div><div class="label">Anciens visiteurs revenus (7 jours)</div></a>
           <a class="stat-card stat-card-link" href="visitor-analytics.html"><div class="value" id="developerLogins">0</div><div class="label">Connexions développeurs aujourd’hui</div></a>
           <a class="stat-card stat-card-link" href="project-analytics.html"><div class="value" id="generalProjectVisits">0</div><div class="label">Visites de fiches projets</div></a>
           <a class="stat-card stat-card-link" href="project-analytics.html"><div class="value" id="generalVisitClicks">0</div><div class="label">Clics sur Visiter</div></a>
@@ -138,7 +141,10 @@
       pwaCount:stats.pwa_count, webCount:stats.web_count,
       rejectedCount:stats.rejected_count, suspendedCount:stats.suspended_count,
       visitorsToday:stats.visitors_today, newDevelopers:stats.developers_new_7d,
-      activeDevelopers:stats.developers_active_7d, developerLogins:stats.logins_today,
+      activeDevelopers:stats.developers_active_7d, newActiveDevelopers:stats.developers_new_active_7d,
+      returningDevelopers:stats.developers_returning_active_7d,
+      newVisitors7d:stats.visitors_new_7d, returningVisitors7d:stats.visitors_returning_7d,
+      developerLogins:stats.logins_today,
       generalProjectVisits:stats.total_project_visits, generalVisitClicks:stats.total_visit_clicks,
       generalInstalls:stats.total_installs, openReports:stats.open_reports_count,
       pwaInstallationsUser:stats.pwa_installations_user, pwaInstallationsDev:stats.pwa_installations_dev,
