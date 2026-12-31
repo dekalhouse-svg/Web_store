@@ -2712,17 +2712,31 @@ def admin_visits_overview(request):
     def metrics(a, b):
         visits = VisitorVisit.objects.filter(created_at__gte=a, created_at__lte=b)
         dev_visits = UserLoginEvent.objects.filter(kind="dev_visit", created_at__gte=a, created_at__lte=b)
-        new_devs = DeveloperProfile.objects.filter(
-            email_verified=True, user__is_staff=False,
+        active_dev_ids = dev_visits.values("user_id").distinct()
+        active_devs = DeveloperProfile.objects.filter(
+            email_verified=True, user__is_staff=False, user_id__in=active_dev_ids
+        )
+        new_devs = active_devs.filter(
             user__date_joined__gte=a, user__date_joined__lte=b
         ).count()
+        returning_devs = active_devs.filter(user__date_joined__lt=a).count()
+        new_visitors = Visitor.objects.filter(
+            visits__created_at__gte=a, visits__created_at__lte=b,
+            first_seen__gte=a, first_seen__lte=b
+        ).distinct().count()
+        unique_visitors = visits.values("visitor_id").distinct().count()
         return {
-            "visitors": visits.values("visitor_id").distinct().count(),
-            "new_visitors": Visitor.objects.filter(first_seen__gte=a, first_seen__lte=b).count(),
+            "visitors": unique_visitors,
+            "new_visitors": new_visitors,
+            "returning_visitors": max(0, unique_visitors - new_visitors),
             "dev_visits": dev_visits.count(),
-            "devs_opened": dev_visits.values("user_id").distinct().count(),
+            "devs_opened": active_devs.count(),
             "new_devs": new_devs,
-            "registrations": new_devs,
+            "returning_devs": returning_devs,
+            "registrations": DeveloperProfile.objects.filter(
+                email_verified=True, user__is_staff=False,
+                user__date_joined__gte=a, user__date_joined__lte=b
+            ).count(),
             "registered_total": DeveloperProfile.objects.filter(
                 email_verified=True, user__is_staff=False, user__date_joined__lte=b
             ).count(),
@@ -2747,13 +2761,26 @@ def admin_visits_results(request):
         return err("Période invalide. Vérifiez les dates personnalisées.", 400)
     start, end, _, _, period = bounds
     kind = request.GET.get("kind", "")
-    if kind not in {"new_devs", "all_dev_visits", "all_registered_devs", "visitors", "new_visitors"}:
+    if kind not in {"new_devs", "returning_devs", "all_dev_visits", "all_registered_devs", "visitors", "new_visitors", "returning_visitors"}:
         return err("Type de résultat invalide.", 400)
     if kind == "new_devs":
         qs = DeveloperProfile.objects.filter(
             email_verified=True, user__is_staff=False,
             user__date_joined__gte=start, user__date_joined__lte=end
         ).select_related("user").order_by("-user__date_joined")
+        results = [{
+            "id": p.user_id, "name": p.user.get_full_name() or p.public_username or p.user.username,
+            "email": p.user.email, "created_at": p.user.date_joined.isoformat(),
+            "projects_count": p.user.projects.filter(status="PUBLIE").count(),
+        } for p in qs[:1000]]
+    elif kind == "returning_devs":
+        visited_ids = UserLoginEvent.objects.filter(
+            kind="dev_visit", created_at__gte=start, created_at__lte=end
+        ).values("user_id").distinct()
+        qs = DeveloperProfile.objects.filter(
+            email_verified=True, user__is_staff=False, user__date_joined__lt=start,
+            user_id__in=visited_ids
+        ).select_related("user").order_by("-user__last_login")
         results = [{
             "id": p.user_id, "name": p.user.get_full_name() or p.public_username or p.user.username,
             "email": p.user.email, "created_at": p.user.date_joined.isoformat(),
@@ -2784,6 +2811,8 @@ def admin_visits_results(request):
         vqs = Visitor.objects.filter(visits__created_at__gte=start, visits__created_at__lte=end).distinct()
         if kind == "new_visitors":
             vqs = vqs.filter(first_seen__gte=start, first_seen__lte=end)
+        elif kind == "returning_visitors":
+            vqs = vqs.filter(first_seen__lt=start)
         vqs = vqs.order_by("-last_seen")
         results = [{
             "visitor_id": v.visitor_id[:12] + "…",
