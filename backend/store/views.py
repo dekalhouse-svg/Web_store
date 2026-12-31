@@ -2850,9 +2850,33 @@ def admin_visitor_analytics(request):
         recent_accounts.append({"id": profile.user_id, "name": profile.user.get_full_name() or profile.user.username,
             "email": profile.user.email, "last_login": (profile.last_activity or profile.user.last_login).isoformat() if (profile.last_activity or profile.user.last_login) else None,
             "login_count": profile.login_total, "created_at": profile.user.date_joined.isoformat()})
+    # Une personne active est comptée une seule fois sur la période, même si elle revient plusieurs fois.
+    visitor_new_qs = visitors.filter(first_seen__gte=since, first_seen__lte=until) if since else visitors.filter(visit_count=1)
+    visitor_returning_qs = visitors.exclude(pk__in=visitor_new_qs.values("pk"))
+    dev_visits = UserLoginEvent.objects.filter(kind="dev_visit", created_at__gte=since, created_at__lte=until) if since else UserLoginEvent.objects.filter(kind="dev_visit")
+    active_developer_ids = dev_visits.values("user_id").distinct()
+    active_developers_count = DeveloperProfile.objects.filter(
+        email_verified=True, user__is_staff=False, user_id__in=active_developer_ids
+    ).count()
+    if since:
+        new_developers_count = DeveloperProfile.objects.filter(
+            email_verified=True, user__is_staff=False,
+            user__date_joined__gte=since, user__date_joined__lte=until,
+            user_id__in=active_developer_ids
+        ).count()
+    else:
+        # Depuis le début : comptes dont la première visite développeur est enregistrée.
+        first_dev_visit = UserLoginEvent.objects.filter(kind="dev_visit").values("user_id").annotate(first_seen=Min("created_at"))
+        new_developers_count = DeveloperProfile.objects.filter(
+            email_verified=True, user__is_staff=False,
+            user__date_joined__date=F("user__login_events__created_at__date"),
+            user_id__in=active_developer_ids
+        ).distinct().count()
+    returning_developers_count = max(0, active_developers_count - new_developers_count)
+
     recent_visitors = [{"visitor_id": v.visitor_id[:10] + "…", "first_seen": v.first_seen.isoformat(),
         "last_seen": v.last_seen.isoformat(), "visit_count": v.visit_count,
-        "visitor_type": ("Nouveau" if v.first_seen >= since else "Déjà connu") if since else ("Nouveau" if v.visit_count <= 1 else "Déjà connu")}
+        "visitor_type": ("Nouveau" if v.pk in set(visitor_new_qs.values_list("pk", flat=True)) else "Déjà connu")}
         for v in visitors.order_by("-last_seen")[:100]]
 
     recent = []
@@ -2874,10 +2898,13 @@ def admin_visitor_analytics(request):
         "period": period,
         "visitors_count": visitors.count(),
         "visitor_visits_count": VisitorVisit.objects.filter(created_at__gte=since, created_at__lte=until).count() if since else VisitorVisit.objects.count(),
-        "new_visitors_count": visitors.filter(first_seen__gte=since, first_seen__lte=until).count() if since else Visitor.objects.count(),
-        "returning_visitors_count": visitors.filter(visit_count__gt=1).count(),
         "registered_logins_count": UserLoginEvent.objects.filter(kind="dev", created_at__gte=since, created_at__lte=until).count() if since else UserLoginEvent.objects.filter(kind="dev").count(),
         "registered_users_count": AuthToken.objects.filter(kind="dev", last_used_at__gte=since, last_used_at__lte=until).values("user_id").distinct().count() if since else AuthToken.objects.filter(kind="dev", last_used_at__isnull=False).values("user_id").distinct().count(),
+        "new_visitors_count": visitor_new_qs.count(),
+        "returning_visitors_count": visitor_returning_qs.count(),
+        "active_developers_count": active_developers_count,
+        "new_developers_count": new_developers_count,
+        "returning_developers_count": returning_developers_count,
         "recent_accounts": recent_accounts,
         "recent_visitors": recent_visitors,
         "new_accounts_count": DeveloperProfile.objects.filter(email_verified=True, user__date_joined__gte=since, user__date_joined__lte=until).count() if since else DeveloperProfile.objects.filter(email_verified=True, user__is_staff=False).count(),
