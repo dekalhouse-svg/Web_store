@@ -2627,10 +2627,23 @@ def admin_dashboard(request):
     pending=qs.filter(status="EN_ATTENTE")
     now = timezone.now()
     devs = DeveloperProfile.objects.filter(email_verified=True, user__is_staff=False)
+    seven_days_ago = now - timedelta(days=7)
+    visitor_period = Visitor.objects.filter(last_seen__gte=seven_days_ago)
+    new_visitors_7d = visitor_period.filter(first_seen__gte=seven_days_ago).count()
+    returning_visitors_7d = visitor_period.exclude(first_seen__gte=seven_days_ago).count()
+    active_dev_ids_7d = UserLoginEvent.objects.filter(
+        kind="dev_visit", created_at__gte=seven_days_ago
+    ).values("user_id").distinct()
+    active_devs_7d = devs.filter(user_id__in=active_dev_ids_7d)
+    new_active_devs_7d = active_devs_7d.filter(user__date_joined__gte=seven_days_ago).count()
     return ok({"developers_count":devs.count(),
                "developers_without_projects":devs.exclude(user__projects__status="PUBLIE").distinct().count(),
                "developers_new_7d":devs.filter(user__date_joined__gte=now-timedelta(days=7)).count(),
-               "developers_active_7d":devs.filter(user__last_login__gte=now-timedelta(days=7)).count(),
+               "developers_active_7d":active_devs_7d.count(),
+               "developers_new_active_7d":new_active_devs_7d,
+               "developers_returning_active_7d":max(0, active_devs_7d.count() - new_active_devs_7d),
+               "visitors_new_7d":new_visitors_7d,
+               "visitors_returning_7d":returning_visitors_7d,
                "logins_today":UserLoginEvent.objects.filter(kind="dev", created_at__date=now.date()).count(),
                "visitors_today":Visitor.objects.filter(last_seen__date=now.date()).count(),
                "suspended_developers_count":DeveloperProfile.objects.filter(status="SUSPENDU", email_verified=True, user__is_staff=False).count(),
@@ -2866,7 +2879,6 @@ def admin_visitor_analytics(request):
         ).count()
     else:
         # Depuis le début : comptes dont la première visite développeur est enregistrée.
-        first_dev_visit = UserLoginEvent.objects.filter(kind="dev_visit").values("user_id").annotate(first_seen=Min("created_at"))
         new_developers_count = DeveloperProfile.objects.filter(
             email_verified=True, user__is_staff=False,
             user__date_joined__date=F("user__login_events__created_at__date"),
@@ -2874,9 +2886,10 @@ def admin_visitor_analytics(request):
         ).distinct().count()
     returning_developers_count = max(0, active_developers_count - new_developers_count)
 
+    new_visitor_ids = set(visitor_new_qs.values_list("pk", flat=True))
     recent_visitors = [{"visitor_id": v.visitor_id[:10] + "…", "first_seen": v.first_seen.isoformat(),
         "last_seen": v.last_seen.isoformat(), "visit_count": v.visit_count,
-        "visitor_type": ("Nouveau" if v.pk in set(visitor_new_qs.values_list("pk", flat=True)) else "Déjà connu")}
+        "visitor_type": ("Nouveau" if v.pk in new_visitor_ids else "Déjà connu")}
         for v in visitors.order_by("-last_seen")[:100]]
 
     recent = []
