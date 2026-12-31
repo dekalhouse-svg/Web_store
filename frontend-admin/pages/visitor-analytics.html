@@ -67,12 +67,12 @@
         <div class="stat-card"><div class="value">—</div><div class="label">Ouvertures de projets</div></div>
       </div>
       <div class="card">
-        <div class="card-header"><h2>Connexions et fréquentation</h2></div>
-        <p class="section-note">Les connexions enregistrées sont comptabilisées à partir de l’activation de cet historique. Les visites anonymes nécessitent le consentement de suivi.</p>
+        <div class="card-header"><h2>Nouveaux et anciens : visiteurs et développeurs</h2></div>
+        <p class="section-note">Chaque personne est comptée une seule fois sur la période. Les visiteurs anonymes sont identifiés par navigateur, uniquement après consentement.</p>
         <div class="analytics-grid" id="accountSummary"></div>
       </div>
       <div class="card">
-        <div class="card-header"><h2>Dernières connexions des développeurs</h2></div>
+        <div class="card-header"><h2>Comptes développeurs récemment actifs</h2></div>
         <div class="data-table-wrap" id="accountsTable"></div>
       </div>
       <div class="card">
@@ -116,7 +116,17 @@ async function loadAnalytics() {
   $("categoriesTable").innerHTML = $("searchesTable").innerHTML = $("projectsTable").innerHTML = $("recentTable").innerHTML = $("accountsTable").innerHTML = $("visitorsTable").innerHTML = "Chargement…";
   try {
     const d = await WebStoreAdminAPI.getVisitorAnalytics($("periodSelect").value, $("dateStart").value, $("dateEnd").value);
-    const accountCards = [[d.registered_logins_count,"Connexions de comptes enregistrés"],[d.registered_users_count,"Comptes enregistrés actifs"],[d.new_accounts_count,"Nouveaux comptes"],[d.visitors_count,"Visiteurs uniques sur la période"],[d.new_visitors_count,"Nouveaux visiteurs"],[d.returning_visitors_count,"Visiteurs déjà connus"],[d.visitor_visits_count,"Visites cumulées des visiteurs suivis"]];
+    const accountCards = [
+      [d.new_developers_count,"Nouveaux développeurs actifs"],
+      [d.returning_developers_count,"Anciens développeurs revenus"],
+      [d.active_developers_count,"Développeurs actifs au total"],
+      [d.new_visitors_count,"Nouveaux visiteurs"],
+      [d.returning_visitors_count,"Anciens visiteurs revenus"],
+      [d.visitors_count,"Visiteurs actifs au total"],
+      [d.registered_logins_count,"Connexions développeurs enregistrées"],
+      [d.new_accounts_count,"Inscriptions développeurs sur la période"],
+      [d.visitor_visits_count,"Visites cumulées des visiteurs suivis"]
+    ];
     $("accountSummary").innerHTML = accountCards.map(([v,l])=>`<div class="stat-card"><div class="value">${number(v)}</div><div class="label">${l}</div></div>`).join("");
     const cards = [
       [d.visitors_count,"Visiteurs actifs"],[d.activities_count,"Activités enregistrées"],
