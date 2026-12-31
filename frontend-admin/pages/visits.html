@@ -30,6 +30,7 @@
 <div class="visits-toolbar"><label for="period">Période</label><select id="period"><option value="today">Aujourd'hui</option><option value="week">Cette semaine</option><option value="month">Ce mois</option><option value="year">Cette année</option><option value="custom">Personnaliser</option></select>
 <div id="customDates"><input type="date" id="startDate" aria-label="Date de début"><input type="date" id="endDate" aria-label="Date de fin"><button class="btn btn-primary" id="applyDates">Appliquer</button></div></div>
 <div class="visits-grid" id="visitsGrid"><div class="empty-state">Chargement des statistiques…</div></div>
+<p class="visit-hint">Visiteurs distincts : chaque navigateur identifié compte une seule fois sur la période. Les nouveaux visiteurs découvrent Web Store pendant cette période ; les anciens visiteurs sont déjà connus et reviennent. Les nouveaux développeurs sont inscrits pendant la période et ont ouvert leur espace ; les anciens développeurs sont inscrits avant et sont revenus. Les ouvertures comptent chaque accès à Web Store Dev.</p>
 <p class="visit-hint">Les pourcentages comparent la période choisie à la période précédente de même durée. Les tuiles ouvrent les listes correspondantes.</p>
 </div></main></div></div>
 <script src="../js/config.js"></script><script src="../js/api.js"></script><script src="../js/auth.js"></script>
@@ -42,12 +43,13 @@ function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&l
 function changeLabel(v){if(v===null||v===undefined)return 'Aucune donnée pour la période précédente';const sign=v>0?'+':'';return sign+v+' % par rapport à la période précédente';}
 function tile(key,label,kind,value,change,clickable=true){const href=clickable?'visit-results.html?kind='+encodeURIComponent(kind)+'&'+new URLSearchParams(params()).toString():'#';return `<a class="stat-card visit-tile ${clickable?'stat-card-link':''}" href="${href}"><div class="label">${label}</div><div class="value">${Number(value||0).toLocaleString('fr-FR')}</div><div class="visit-change ${change>0?'up':change<0?'down':''}">${esc(changeLabel(change))}</div></a>`;}
 async function loadVisits(){const grid=document.getElementById('visitsGrid');grid.innerHTML='<div class="empty-state">Chargement…</div>';try{const p=params();if(p.period==='custom'&&(!p.start||!p.end)){grid.innerHTML='<div class="empty-state">Choisissez les deux dates.</div>';return;}const data=await WebStoreAdminAPI.getVisitsOverview(p);const c=data.current||{},d=data.comparison||{};grid.innerHTML=[
-tile('visitors','Visiteurs uniques','visitors',c.visitors,d.visitors),
+tile('visitors','Visiteurs distincts','visitors',c.visitors,d.visitors),
 tile('new_visitors','Nouveaux visiteurs','new_visitors',c.new_visitors,d.new_visitors),
-tile('devs_opened','Développeurs ayant ouvert Web Store Dev','all_dev_visits',c.devs_opened,d.devs_opened),
-tile('dev_visits','Ouvertures de Web Store Dev','all_dev_visits',c.dev_visits,d.dev_visits),
+tile('returning_visitors','Anciens visiteurs revenus','returning_visitors',c.returning_visitors,d.returning_visitors),
 tile('new_devs','Nouveaux développeurs','new_devs',c.new_devs,d.new_devs),
-tile('registered_total','Développeurs inscrits au total','all_registered_devs',c.registered_total,d.registered_total)
+tile('returning_devs','Anciens développeurs revenus','returning_devs',c.returning_devs,d.returning_devs),
+tile('devs_opened','Développeurs actifs','all_dev_visits',c.devs_opened,d.devs_opened),
+tile('dev_visits','Ouvertures de Web Store Dev','all_dev_visits',c.dev_visits,d.dev_visits)
 ].join('');}catch(e){grid.innerHTML='<div class="empty-state">'+esc(e.message||'Impossible de charger les statistiques.')+'</div>';}}
 loadVisits();
 </script></body></html>
